@@ -1,0 +1,60 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+ENV/
+env/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Desktop build output
+desktop/dist/
+desktop/out/
+desktop/release/
+
+# Local application data
+data/generated/*
+!data/generated/.gitkeep
+
+data/runtime/*
+!data/runtime/.gitkeep
+
+# Local databases and logs
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# Editor and IDE
+.idea/

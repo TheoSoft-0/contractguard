@@ -1,0 +1,52 @@
+apiVersion: v3.2.0
+kind: DataContract
+
+id: contractguard-customers
+name: Customers
+version: 1.0.0
+status: draft
+
+description:
+  purpose: >
+    Defines the structure and rules for synthetic customer records
+    used by ContractGuard.
+  usage: >
+    Used as reference data for approved analytical dimensions while
+    protecting restricted personal fields.
+  limitations: >
+    Contains synthetic data only. It does not represent real individuals.
+
+schema:
+  - id: customers
+    name: customers
+    logicalType: object
+    physicalType: file
+    physicalName: customers.parquet
+    description: Synthetic customer records.
+
+    properties:
+      - id: customer_id
+        name: customer_id
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        unique: true
+        primaryKey: true
+        description: Unique identifier for a customer.
+
+      - id: country
+        name: country
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        classification: public
+        description: Country code or name associated with the customer.
+
+      - id: email
+        name: email
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        classification: restricted
+        criticalDataElement: true
+        description: Customer email address classified as restricted personal information.

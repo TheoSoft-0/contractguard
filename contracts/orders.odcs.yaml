@@ -1,0 +1,76 @@
+apiVersion: v3.2.0
+kind: DataContract
+
+id: contractguard-orders
+name: Orders
+version: 1.0.0
+status: draft
+
+description:
+  purpose: >
+    Defines the structure and rules for synthetic customer orders
+    used by ContractGuard.
+  usage: >
+    Used for approved business analysis by the ContractGuard analyst agent.
+  limitations: >
+    Contains synthetic data only. It does not represent real transactions.
+
+schema:
+  - id: orders
+    name: orders
+    logicalType: object
+    physicalType: file
+    physicalName: orders.parquet
+    description: Synthetic customer orders.
+
+    properties:
+      - id: order_id
+        name: order_id
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        unique: true
+        primaryKey: true
+        description: Unique identifier for an order.
+
+      - id: customer_id
+        name: customer_id
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        relationships:
+          - type: foreignKey
+            to: customers.customer_id
+        description: Identifier of the customer who placed the order.
+
+      - id: order_timestamp
+        name: order_timestamp
+        logicalType: timestamp
+        physicalType: TIMESTAMP WITH TIME ZONE
+        required: true
+        logicalTypeOptions:
+          timezone: true
+          defaultTimezone: UTC
+          format: "yyyy-MM-dd'T'HH:mm:ssXXX"
+        description: Date and time when the order was placed.
+
+      - id: amount_dkk
+        name: amount_dkk
+        logicalType: number
+        physicalType: DECIMAL(12,2)
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+        description: Order amount expressed in Danish kroner.
+
+      - id: status
+        name: status
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        enum:
+          - value: pending
+          - value: paid
+          - value: cancelled
+          - value: refunded
+        description: Current payment and order status.

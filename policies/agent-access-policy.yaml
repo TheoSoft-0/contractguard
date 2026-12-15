@@ -1,0 +1,36 @@
+policyId: contractguard-analyst-policy
+version: 1.0.0
+agentRole: business_analyst
+description: >
+  Governs what datasets, columns, and analytical operations the ContractGuard
+  business analyst agent may access. Restricted personal fields and raw SQL
+  execution are strictly prohibited.
+
+datasets:
+  customers:
+    contractId: contractguard-customers
+    allowedColumns:
+      - customer_id
+      - country
+    deniedColumns:
+      email: "Column 'customers.email' is classified as restricted personal information (PII) and cannot be accessed by the analyst agent."
+
+  orders:
+    contractId: contractguard-orders
+    allowedColumns:
+      - order_id
+      - customer_id
+      - order_timestamp
+      - amount_dkk
+      - status
+    deniedColumns: {}
+
+approvedQueries:
+  - orders_by_status
+  - revenue_by_period
+  - revenue_by_country
+  - revenue_by_country_and_period
+
+deniedOperations:
+  raw_sql: "Arbitrary SQL execution is disabled; only approved analytical queries are permitted."
+  raw_record_dump: "Exporting raw individual customer or order rows is disabled."

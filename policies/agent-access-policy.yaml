@@ -30,6 +30,7 @@ approvedQueries:
   - revenue_by_period
   - revenue_by_country
   - revenue_by_country_and_period
+  - paid_order_summary
 
 deniedOperations:
   raw_sql: "Arbitrary SQL execution is disabled; only approved analytical queries are permitted."

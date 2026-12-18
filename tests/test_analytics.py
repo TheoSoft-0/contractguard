@@ -221,3 +221,97 @@ deniedOperations: {}
     service = ApprovedAnalyticsService(data_dir=tmp_path, policy_path=restrictive_policy)
     with pytest.raises(PermissionError, match="Country column temporarily restricted"):
         service.query_revenue_by_country()
+
+
+def test_paid_order_summary_returns_revenue_count_and_average(
+    tmp_path: Path,
+) -> None:
+    from decimal import Decimal
+
+    _seed_known_parquet_fixture(tmp_path)
+
+    service = ApprovedAnalyticsService(data_dir=tmp_path)
+
+    result = service.query_paid_order_summary()
+
+    assert result.query_name == "paid_order_summary"
+    assert len(result.rows) == 1
+
+    summary = result.rows[0]
+
+    assert summary["paid_revenue_dkk"] == "2150.50"
+    assert summary["paid_order_count"] == 3
+
+    assert (
+        Decimal(summary["average_paid_order_value_dkk"])
+        == Decimal("2150.50") / Decimal(3)
+    )
+
+    assert result.contracts_used == (
+        {
+            "dataset": "orders",
+            "contract_id": "contractguard-orders",
+            "contract_version": "1.0.0",
+        },
+    )
+
+    assert result.policy_id == "contractguard-analyst-policy"
+    assert result.policy_version == "1.0.0"
+
+
+def test_paid_order_summary_returns_zero_and_null_when_no_paid_orders(
+    tmp_path: Path,
+) -> None:
+    validator = load_odcs_validator()
+
+    customers_contract = validate_contract_file(
+        Path("contracts/customers.odcs.yaml"),
+        validator=validator,
+    )
+
+    orders_contract = validate_contract_file(
+        Path("contracts/orders.odcs.yaml"),
+        validator=validator,
+    )
+
+    customers = [
+        {
+            "customer_id": "cust-1",
+            "country": "DK",
+            "email": "customer@example.invalid",
+        }
+    ]
+
+    ingest_dataset(
+        customers_contract,
+        customers,
+        output_dir=tmp_path,
+    )
+
+    orders = [
+        {
+            "order_id": "ord-1",
+            "customer_id": "cust-1",
+            "order_timestamp": "2026-02-01T12:00:00Z",
+            "amount_dkk": "100.00",
+            "status": "pending",
+        }
+    ]
+
+    ingest_dataset(
+        orders_contract,
+        orders,
+        output_dir=tmp_path,
+        reference_keys={"customers.customer_id": {"cust-1"}},
+    )
+
+    service = ApprovedAnalyticsService(data_dir=tmp_path)
+    result = service.query_paid_order_summary()
+
+    assert result.rows == (
+        {
+            "paid_revenue_dkk": "0.00",
+            "paid_order_count": 0,
+            "average_paid_order_value_dkk": None,
+        },
+    )

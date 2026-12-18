@@ -6,12 +6,16 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "duckdb>=2.0.1",
+    "fastapi>=0.168.1",
     "jsonschema>=4.23.0",
+    "mcp>=2.3.0",
+    "pydantic-ai-slim[mcp,openai]>=2.81.0",
     "pyyaml>=6.0.2",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=8.3.0",
     "ruff>=0.9.0",
 ]
@@ -27,6 +31,9 @@ packages = ["backend/src/contractguard"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["backend/src"]
+markers = [
+    "integration: tests requiring running Ollama and ContractGuard MCP services",
+]
 
 [tool.ruff]
 line-length = 100

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import math
 import random
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -45,6 +47,58 @@ class IngestionReport:
     rejections: tuple[RejectedRecord, ...]
     parquet_path: Path
 
+
+def save_quality_reports(
+    reports: dict[str, IngestionReport],
+    report_path: Path,
+) -> None:
+    """Save aggregated ingestion quality reports without individual record details."""
+
+    datasets: dict[str, dict[str, Any]] = {}
+
+    for dataset_name, report in reports.items():
+        examined = report.records_examined
+        accepted = report.records_accepted
+        rejected = report.records_rejected
+
+        if examined == 0:
+            acceptance_rate = 0.0
+            rejection_rate = 0.0
+        else:
+            acceptance_rate = round(
+                accepted / examined * 100,
+                2,
+            )
+            rejection_rate = round(
+                rejected / examined * 100,
+                2,
+            )
+
+        datasets[dataset_name] = {
+            "dataset": report.dataset,
+            "contract_id": report.contract_id,
+            "contract_version": report.contract_version,
+            "records_examined": examined,
+            "records_accepted": accepted,
+            "records_rejected": rejected,
+            "acceptance_rate_percent": acceptance_rate,
+            "rejection_rate_percent": rejection_rate,
+            "parquet_exists": report.parquet_path.is_file(),
+        }
+
+    report_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    report_path.write_text(
+        json.dumps(
+            {"datasets": datasets},
+            indent=2,
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
 def _escape_sql_path(path: Path) -> str:
     return str(path).replace("'", "''")
@@ -94,6 +148,107 @@ def _parse_timestamp(value: Any, require_timezone: bool) -> datetime | None:
         return dt.astimezone(UTC)
     return dt.replace(tzinfo=UTC)
 
+
+
+def _reference_key_from_odcs_target(target: str) -> str | None:
+    """Convert an ODCS relationship target into a reference_keys lookup key."""
+
+    file_reference, separator, json_pointer = target.partition("#")
+
+    if not separator:
+        return None
+
+    filename = Path(file_reference).name
+    contract_suffix = ".odcs.yaml"
+
+    if not filename.endswith(contract_suffix):
+        return None
+
+    dataset_name = filename[:-len(contract_suffix)]
+
+    pointer_parts = [
+        part for part in json_pointer.split("/") if part
+    ]
+
+    if len(pointer_parts) < 4 or pointer_parts[-2] != "properties":
+        return None
+
+    property_name = (
+        pointer_parts[-1]
+        .replace("~1", "/")
+        .replace("~0", "~")
+    )
+
+    if not dataset_name or not property_name:
+        return None
+
+    return f"{dataset_name}.{property_name}"
+
+def _validate_invalid_values_quality(
+    prop: dict[str, Any],
+    value: Any,
+) -> list[str]:
+    """Enforce ODCS library invalidValues rules for one property."""
+
+    reasons: list[str] = []
+    column_name = prop["name"]
+
+    for rule in prop.get("quality") or []:
+        if rule.get("type") not in (None, "library"):
+            continue
+
+        if rule.get("metric") != "invalidValues":
+            continue
+
+        rule_id = rule.get("id", "<unnamed>")
+        arguments = rule.get("arguments") or {}
+
+        pattern = arguments.get("pattern")
+        valid_values = arguments.get("validValues")
+
+        if pattern is not None:
+            if not isinstance(pattern, str):
+                raise ValueError(
+                    f"Quality rule '{rule_id}' on '{column_name}' "
+                    "must define its pattern as a string."
+                )
+
+            try:
+                matches = re.fullmatch(pattern, str(value))
+            except re.error as exc:
+                raise ValueError(
+                    f"Invalid regular expression in quality rule "
+                    f"'{rule_id}' on '{column_name}': {exc}"
+                ) from exc
+
+            if matches is None:
+                reasons.append(
+                    f"Field '{column_name}' failed quality rule "
+                    f"'{rule_id}': value {value!r} does not match "
+                    f"pattern {pattern!r}."
+                )
+
+        elif valid_values is not None:
+            if not isinstance(valid_values, list):
+                raise ValueError(
+                    f"Quality rule '{rule_id}' on '{column_name}' "
+                    "must define validValues as a list."
+                )
+
+            if value not in valid_values:
+                reasons.append(
+                    f"Field '{column_name}' failed quality rule "
+                    f"'{rule_id}': value {value!r} is not in "
+                    f"validValues {valid_values!r}."
+                )
+
+        else:
+            raise ValueError(
+                f"Quality rule '{rule_id}' on '{column_name}' "
+                "requires arguments.pattern or arguments.validValues."
+            )
+
+    return reasons
 
 def validate_records_against_contract(
     contract_result: ContractValidationResult,
@@ -204,17 +359,34 @@ def validate_records_against_contract(
                         f"Field '{col_name}' value {typed_value!r} is not in allowed values: "
                         f"{sorted(allowed)}."
                     )
-
+            reasons.extend(
+                _validate_invalid_values_quality(
+                    prop=prop,
+                    value=typed_value,
+                )
+            )
             for rel in prop.get("relationships") or []:
                 if rel.get("type", "foreignKey") == "foreignKey" and isinstance(
                     rel.get("to"), str
                 ):
                     target = rel["to"]
-                    allowed_refs = refs.get(target)
-                    if allowed_refs is not None and str(typed_value) not in allowed_refs:
+                    lookup_key = target
+
+                    if lookup_key not in refs:
+                        reference_key = _reference_key_from_odcs_target(target)
+
+                        if reference_key is not None:
+                            lookup_key = reference_key
+
+                    allowed_refs = refs.get(lookup_key)
+
+                    if (
+                        allowed_refs is not None
+                        and str(typed_value) not in allowed_refs
+                    ):
                         reasons.append(
                             f"Field '{col_name}' value {typed_value!r} references missing "
-                            f"target '{target}'."
+                            f"target '{lookup_key}'."
                         )
 
             normalized[col_name] = typed_value
@@ -428,3 +600,54 @@ def ingest_synthetic_datasets(
         "customers": customers_report,
         "orders": orders_report,
     }
+
+def test_ingestion_enforces_country_and_email_patterns(tmp_path: Path) -> None:
+    validator = load_odcs_validator()
+
+    customers_contract = validate_contract_file(
+        Path("contracts/customers.odcs.yaml"),
+        validator=validator,
+    )
+
+    customers_input = [
+        {
+            "customer_id": "cust-valid",
+            "country": "DK",
+            "email": "valid@example.invalid",
+        },
+        {
+            "customer_id": "cust-invalid-country",
+            "country": "DNK",
+            "email": "country@example.invalid",
+        },
+        {
+            "customer_id": "cust-invalid-email",
+            "country": "SE",
+            "email": "not-an-email",
+        },
+    ]
+
+    report = ingest_dataset(
+        contract_result=customers_contract,
+        records=customers_input,
+        output_dir=tmp_path,
+    )
+
+    assert report.records_examined == 3
+    assert report.records_accepted == 1
+    assert report.records_rejected == 2
+
+    rejections_by_row = {
+        rejection.row_index: rejection
+        for rejection in report.rejections
+    }
+
+    assert any(
+        "country_two_uppercase_letters" in reason
+        for reason in rejections_by_row[1].reasons
+    )
+
+    assert any(
+        "email_basic_format" in reason
+        for reason in rejections_by_row[2].reasons
+    )

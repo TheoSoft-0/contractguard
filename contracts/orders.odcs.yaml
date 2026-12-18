@@ -23,6 +23,37 @@ schema:
     physicalName: orders.parquet
     description: Synthetic customer orders.
 
+    context:
+      instructions: >
+        This dataset contains individual customer orders.
+        Each record represents one order.
+        The amount_dkk field represents money in Danish kroner.
+        All order timestamps use UTC.
+        Only orders with status paid count towards paid revenue.
+        Use customer_id to identify the customer associated with an order.
+        Customer country is stored in the customers dataset, not this dataset.
+        To group paid revenue by country, use the declared relationship
+        between orders.customer_id and customers.customer_id.
+        To group paid revenue by month, derive the month from order_timestamp
+        using UTC.
+        Use the approved business metrics when answering revenue questions.
+
+      verifiedStatements:
+        - question: What is the total paid revenue?
+        - question: How many orders have been paid?
+        - question: What is the average paid order value?
+        - question: What is the paid revenue for each customer country?
+        - question: How has paid revenue changed by month?
+
+      constraints:
+        - id: paid-revenue-only
+          constraint: >
+            Never include pending, cancelled, or refunded orders
+            when calculating paid revenue.
+        - id: no-currency-mixing
+          constraint: >
+            All amounts are expressed in DKK.
+            Do not interpret or combine them as another currency.
     properties:
       - id: order_id
         name: order_id
@@ -32,6 +63,20 @@ schema:
         unique: true
         primaryKey: true
         description: Unique identifier for an order.
+        quality:
+          - id: order_id_no_nulls
+            type: library
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            description: There must be no NULL values in the order_id column.
+
+          - id: order_id_no_duplicates
+            type: library
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            description: Every order ID must be unique.
 
       - id: customer_id
         name: customer_id
@@ -40,8 +85,15 @@ schema:
         required: true
         relationships:
           - type: foreignKey
-            to: customers.customer_id
+            to: customers.odcs.yaml#/schema/customers/properties/customer_id
         description: Identifier of the customer who placed the order.
+        quality:
+          - id: customer_id_no_nulls
+            type: library
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            description: Every order must have a customer ID.
 
       - id: order_timestamp
         name: order_timestamp
@@ -53,6 +105,13 @@ schema:
           defaultTimezone: UTC
           format: "yyyy-MM-dd'T'HH:mm:ssXXX"
         description: Date and time when the order was placed.
+        quality:
+          - id: order_timestamp_no_nulls
+            type: library
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            description: Every order must have a timestamp.
 
       - id: amount_dkk
         name: amount_dkk
@@ -62,6 +121,16 @@ schema:
         logicalTypeOptions:
           minimum: 0
         description: Order amount expressed in Danish kroner.
+        quality:
+          - id: amount_dkk_non_negative
+            type: sql
+            description: All order amounts must be present and zero or greater.
+            query: |
+              SELECT COUNT(*)
+              FROM {object}
+              WHERE {property} IS NULL
+                  OR {property} < 0
+            mustBe: 0
 
       - id: status
         name: status
@@ -74,3 +143,18 @@ schema:
           - value: cancelled
           - value: refunded
         description: Current payment and order status.
+        quality:
+          - id: status_approved_values
+            type: sql
+            description: Every order must have a present, approved status.
+            query: |
+              SELECT COUNT(*)
+              FROM {object}
+              WHERE {property} IS NULL
+                OR {property} NOT IN (
+                    'pending',
+                    'paid',
+                    'cancelled',
+                    'refunded'
+                )
+            mustBe: 0

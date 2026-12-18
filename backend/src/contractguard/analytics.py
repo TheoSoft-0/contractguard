@@ -276,7 +276,74 @@ class ApprovedAnalyticsService:
             policy_id=self.policy.policy_id,
             policy_version=self.policy.version,
         )
+    def query_paid_order_summary(self) -> AnalyticalQueryResult:
+        """Return total paid revenue, order count, and average order value."""
 
+        contracts_used = self._verify_governance(
+            "paid_order_summary",
+            [
+                ("orders", "order_id"),
+                ("orders", "amount_dkk"),
+                ("orders", "status"),
+            ],
+        )
+
+        con = duckdb.connect(":memory:")
+
+        try:
+            raw_row = con.execute(
+                f"""
+                SELECT
+                    COUNT(*) FILTER (
+                        WHERE status = '{APPROVED_PAID_STATUS}'
+                    )::BIGINT AS paid_order_count,
+
+                    COALESCE(
+                        SUM(amount_dkk) FILTER (
+                            WHERE status = '{APPROVED_PAID_STATUS}'
+                        ),
+                        0
+                    )::DECIMAL(14, 2) AS paid_revenue_dkk
+
+                FROM read_parquet('{self._orders_parquet()}')
+                """
+            ).fetchone()
+
+        finally:
+            con.close()
+
+        paid_order_count = int(raw_row[0])
+        paid_revenue = Decimal(str(raw_row[1]))
+
+        average_paid_order_value = (
+            paid_revenue / Decimal(paid_order_count)
+            if paid_order_count > 0
+            else None
+        )
+
+        rows = (
+            {
+                "paid_revenue_dkk": format(paid_revenue, ".2f"),
+                "paid_order_count": paid_order_count,
+                "average_paid_order_value_dkk": (
+                    str(average_paid_order_value)
+                    if average_paid_order_value is not None
+                    else None
+                ),
+            },
+        )
+
+        return AnalyticalQueryResult(
+            query_name="paid_order_summary",
+            metric_definition=(
+                "Total paid revenue, paid order count, and average paid order value. "
+                "Only orders with status='paid' are included."
+            ),
+            rows=rows,
+            contracts_used=contracts_used,
+            policy_id=self.policy.policy_id,
+            policy_version=self.policy.version,
+        )
     def query_revenue_by_period(self, include_non_paid: bool = False) -> AnalyticalQueryResult:
         """Return monthly DKK totals, defaulting strictly to approved paid orders (FR-007)."""
         contracts_used = self._verify_governance(

@@ -1,5 +1,6 @@
 """Deterministic tests for contract-driven ingestion, rejection reporting, and Parquet storage."""
 
+import json
 from pathlib import Path
 
 import duckdb
@@ -8,6 +9,7 @@ from contractguard.contracts import load_odcs_validator, validate_contract_file
 from contractguard.ingestion import (
     ingest_dataset,
     ingest_synthetic_datasets,
+    save_quality_reports,
 )
 
 
@@ -172,3 +174,110 @@ def test_zero_accepted_records_still_writes_empty_parquet_schema(tmp_path: Path)
     finally:
         con.close()
     assert rows == []
+
+
+def test_ingestion_enforces_country_and_email_patterns(tmp_path: Path) -> None:
+    validator = load_odcs_validator()
+
+    customers_contract = validate_contract_file(
+        Path("contracts/customers.odcs.yaml"),
+        validator=validator,
+    )
+
+    customers_input = [
+        {
+            "customer_id": "cust-valid",
+            "country": "DK",
+            "email": "valid@example.invalid",
+        },
+        {
+            "customer_id": "cust-invalid-country",
+            "country": "DNK",
+            "email": "country@example.invalid",
+        },
+        {
+            "customer_id": "cust-invalid-email",
+            "country": "SE",
+            "email": "not-an-email",
+        },
+    ]
+
+    report = ingest_dataset(
+        contract_result=customers_contract,
+        records=customers_input,
+        output_dir=tmp_path,
+    )
+
+    assert report.records_examined == 3
+    assert report.records_accepted == 1
+    assert report.records_rejected == 2
+
+    rejections_by_row = {
+        rejection.row_index: rejection
+        for rejection in report.rejections
+    }
+
+    assert any(
+        "country_two_uppercase_letters" in reason
+        for reason in rejections_by_row[1].reasons
+    )
+
+    assert any(
+        "email_basic_format" in reason
+        for reason in rejections_by_row[2].reasons
+    )
+
+def test_quality_report_excludes_individual_rejection_details(
+    tmp_path: Path,
+) -> None:
+    validator = load_odcs_validator()
+
+    customers_contract = validate_contract_file(
+        Path("contracts/customers.odcs.yaml"),
+        validator=validator,
+    )
+
+    report = ingest_dataset(
+        contract_result=customers_contract,
+        records=[
+            {
+                "customer_id": "customer-test-001",
+                "country": "invalid-country",
+                "email": "private-address@example.invalid",
+            }
+        ],
+        output_dir=tmp_path,
+    )
+
+    assert report.records_examined == 1
+    assert report.records_accepted == 0
+    assert report.records_rejected == 1
+
+    report_path = tmp_path / "quality-reports.json"
+
+    save_quality_reports(
+        reports={"customers": report},
+        report_path=report_path,
+    )
+
+    assert report_path.exists()
+
+    saved_text = report_path.read_text(encoding="utf-8")
+    saved_report = json.loads(saved_text)
+
+    customer_report = saved_report["datasets"]["customers"]
+
+    assert customer_report["records_examined"] == 1
+    assert customer_report["records_accepted"] == 0
+    assert customer_report["records_rejected"] == 1
+
+    assert customer_report["acceptance_rate_percent"] == 0.0
+    assert customer_report["rejection_rate_percent"] == 100.0
+
+    assert customer_report["parquet_exists"] is True
+
+    # Individual rejection details must never be persisted.
+    assert "rejections" not in customer_report
+    assert "record_id" not in saved_text
+    assert "private-address@example.invalid" not in saved_text
+    assert "customer-test-001" not in saved_text

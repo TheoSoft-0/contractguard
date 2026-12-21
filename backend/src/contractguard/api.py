@@ -15,6 +15,7 @@ from contractguard.agent_activity import build_agent_activity
 from contractguard.analytics import ApprovedAnalyticsService
 from contractguard.contracts import (
     DEFAULT_SCHEMA_PATH,
+    get_contract_description,
     validate_contracts_directory,
 )
 from contractguard.ingestion import (
@@ -26,19 +27,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 CONTRACTS_DIRECTORY = PROJECT_ROOT / "contracts"
 
-GENERATED_DATA_DIRECTORY = (
-    PROJECT_ROOT / "data" / "generated"
-)
+GENERATED_DATA_DIRECTORY = PROJECT_ROOT / "data" / "generated"
 
-QUALITY_REPORT_PATH = (
-    PROJECT_ROOT / "data" / "runtime" / "quality-reports.json"
-)
+QUALITY_REPORT_PATH = PROJECT_ROOT / "data" / "runtime" / "quality-reports.json"
 
 ODCS_SCHEMA_PATH = PROJECT_ROOT / DEFAULT_SCHEMA_PATH
+
+
 class AgentQuestion(BaseModel):
     """Validate questions sent to the ContractGuard AI agent."""
 
     question: str = Field(min_length=1, max_length=4000)
+
+
 app = FastAPI(
     title="ContractGuard API",
     description="Backend API for contract-governed data access.",
@@ -72,6 +73,7 @@ def get_contract_catalog() -> dict[str, object]:
             "name": result.name,
             "version": result.version,
             "api_version": result.api_version,
+            "description": get_contract_description(result.document),
             "valid": result.valid,
             "issues": [
                 {
@@ -84,9 +86,7 @@ def get_contract_catalog() -> dict[str, object]:
         for result in results
     ]
 
-    valid_count = sum(
-        1 for contract in contracts if contract["valid"]
-    )
+    valid_count = sum(1 for contract in contracts if contract["valid"])
 
     invalid_count = len(contracts) - valid_count
 
@@ -96,6 +96,8 @@ def get_contract_catalog() -> dict[str, object]:
         "invalid_count": invalid_count,
         "contracts": contracts,
     }
+
+
 @app.post("/agent/chat")
 async def chat_with_agent(
     request: AgentQuestion,
@@ -118,6 +120,8 @@ async def chat_with_agent(
             status_code=502,
             detail="The AI agent could not complete the request.",
         ) from error
+
+
 @app.get("/quality-reports")
 def get_quality_reports() -> dict[str, object]:
     """Return aggregated data quality reports."""
@@ -129,20 +133,14 @@ def get_quality_reports() -> dict[str, object]:
         }
 
     try:
-        saved_report = json.loads(
-            QUALITY_REPORT_PATH.read_text(encoding="utf-8")
-        )
+        saved_report = json.loads(QUALITY_REPORT_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise HTTPException(
             status_code=500,
             detail="The saved quality report could not be read.",
         ) from error
 
-    datasets = (
-        saved_report.get("datasets")
-        if isinstance(saved_report, dict)
-        else None
-    )
+    datasets = saved_report.get("datasets") if isinstance(saved_report, dict) else None
 
     if not isinstance(datasets, dict):
         raise HTTPException(
@@ -154,6 +152,8 @@ def get_quality_reports() -> dict[str, object]:
         "status": "available",
         "datasets": list(datasets.values()),
     }
+
+
 @app.post("/ingestion/synthetic")
 def ingest_synthetic_data() -> dict[str, object]:
     """Generate, validate, and store synthetic datasets and quality reports."""
@@ -174,14 +174,13 @@ def ingest_synthetic_data() -> dict[str, object]:
         report_path=QUALITY_REPORT_PATH,
     )
 
-    saved_report = json.loads(
-        QUALITY_REPORT_PATH.read_text(encoding="utf-8")
-    )
+    saved_report = json.loads(QUALITY_REPORT_PATH.read_text(encoding="utf-8"))
 
     return {
         "status": "completed",
         "datasets": saved_report["datasets"],
     }
+
 
 @app.get("/analytics/paid-order-summary")
 def get_paid_order_summary(

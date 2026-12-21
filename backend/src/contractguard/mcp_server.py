@@ -14,6 +14,7 @@ from contractguard.analytics import (
 )
 from contractguard.contracts import (
     DEFAULT_SCHEMA_PATH,
+    get_contract_description,
     validate_contracts_directory,
 )
 
@@ -56,6 +57,7 @@ def list_data_products() -> dict[str, Any]:
             "name": result.name,
             "version": result.version,
             "api_version": result.api_version,
+            "description": get_contract_description(result.document),
             "valid": result.valid,
             "issues": [
                 {

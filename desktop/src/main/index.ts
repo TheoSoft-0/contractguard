@@ -130,7 +130,23 @@ app.whenReady().then(() => {
           message: 'Backend returned an invalid contracts response.'
         }
       }
+      const isContractDescription = (value: unknown): value is ContractDescription | null => {
+        if (value === null) {
+          return true
+        }
 
+        if (typeof value !== 'object') {
+          return false
+        }
+
+        const description = value as Record<string, unknown>
+
+        return (
+          (description.purpose === undefined || typeof description.purpose === 'string') &&
+          (description.usage === undefined || typeof description.usage === 'string') &&
+          (description.limitations === undefined || typeof description.limitations === 'string')
+        )
+      }
       const contractsAreValid = body.contracts.every((contract: unknown) => {
         if (typeof contract !== 'object' || contract === null) {
           return false
@@ -145,6 +161,8 @@ app.whenReady().then(() => {
           typeof contract.version === 'string' &&
           'api_version' in contract &&
           typeof contract.api_version === 'string' &&
+          'description' in contract &&
+          isContractDescription(contract.description) &&
           'valid' in contract &&
           typeof contract.valid === 'boolean' &&
           'issues' in contract &&

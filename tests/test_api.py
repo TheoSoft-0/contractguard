@@ -41,7 +41,37 @@ def test_contract_catalog_returns_both_registered_contracts() -> None:
 
     assert contracts_by_id["contractguard-customers"]["name"] == "Customers"
     assert contracts_by_id["contractguard-orders"]["name"] == "Orders"
+    expected_descriptions = {
+        "contractguard-customers": {
+            "purpose": (
+                "Defines the structure and rules for synthetic "
+                "customer records used by ContractGuard."
+            ),
+            "usage": (
+                "Provides customer information for approved business analysis."
+            ),
+            "limitations": (
+                "Contains synthetic data only. Email addresses are sensitive "
+                "personal information and must not be exposed to the analyst agent."
+            ),
+        },
+        "contractguard-orders": {
+            "purpose": (
+                "Defines the structure and rules for synthetic "
+                "customer orders used by ContractGuard."
+            ),
+            "usage": (
+                "Used for approved business analysis by the ContractGuard "
+                "analyst agent."
+            ),
+            "limitations": (
+                "Contains synthetic data only. It does not represent real transactions."
+            ),
+        },
+    }
 
+    for contract_id, expected_description in expected_descriptions.items():
+        assert contracts_by_id[contract_id]["description"] == expected_description
     for contract in payload["contracts"]:
         assert contract["valid"] is True
         assert contract["version"] == "1.0.0"

@@ -233,6 +233,27 @@ function DataContractsPanel(): React.JSX.Element {
                 <strong>{contract.name}</strong>
                 <span>{contract.contract_id}</span>
                 <span>ODCS version: {contract.api_version}</span>
+                {contract.description && (
+                  <div className="contract-description">
+                    {contract.description.purpose && (
+                      <p>
+                        <strong>Purpose:</strong> {contract.description.purpose}
+                      </p>
+                    )}
+
+                    {contract.description.usage && (
+                      <p>
+                        <strong>Usage:</strong> {contract.description.usage}
+                      </p>
+                    )}
+
+                    {contract.description.limitations && (
+                      <p>
+                        <strong>Limitations:</strong> {contract.description.limitations}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {contract.issues.length > 0 && (
                   <div className="contract-issues">

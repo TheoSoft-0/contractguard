@@ -55,6 +55,33 @@ def _optional_str(mapping: dict[str, Any], key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def get_contract_description(
+    document: dict[str, Any] | None,
+) -> dict[str, str] | None:
+    """Return normalized descriptions from a validated contract."""
+
+    if document is None:
+        return None
+
+    raw_description = document.get("description")
+
+    if not isinstance(raw_description, dict):
+        return None
+
+    description: dict[str, str] = {}
+
+    for field in ("purpose", "usage", "limitations"):
+        value = raw_description.get(field)
+
+        if isinstance(value, str):
+            normalized_value = value.strip()
+
+            if normalized_value:
+                description[field] = normalized_value
+
+    return description or None
+
+
 def validate_contract_file(
     contract_path: Path,
     validator: Validator | None = None,

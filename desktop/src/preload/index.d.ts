@@ -21,11 +21,18 @@ declare global {
     message: string
   }
 
+  interface ContractDescription {
+    purpose?: string
+    usage?: string
+    limitations?: string
+  }
+
   interface ContractSummary {
     contract_id: string
     name: string
     version: string
     api_version: string
+    description: ContractDescription | null
     valid: boolean
     issues: ContractIssue[]
   }
@@ -126,6 +133,7 @@ declare global {
     api_version?: string
     valid?: boolean
     issues_count?: number
+    description?: string
   }
 
   interface AgentActivityResult {

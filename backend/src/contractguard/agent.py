@@ -1,15 +1,23 @@
 """PydanticAI agent for contract-governed ContractGuard analytics."""
 
+import os
+
 from pydantic_ai import Agent
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models.ollama import OllamaModel
 from pydantic_ai.providers.ollama import OllamaProvider
 
 OLLAMA_MODEL_NAME = "qwen3:4b-instruct"
-OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
-MCP_SERVER_URL = "http://127.0.0.1:8001/mcp"
+OLLAMA_BASE_URL = os.getenv(
+    "CONTRACTGUARD_OLLAMA_BASE_URL",
+    "http://localhost:11434/v1",
+)
 
+MCP_SERVER_URL = os.getenv(
+    "CONTRACTGUARD_MCP_SERVER_URL",
+    "http://127.0.0.1:8001/mcp",
+)
 
 def create_contractguard_agent() -> Agent:
     """Create the ContractGuard analyst agent with approved MCP tools."""
@@ -37,6 +45,13 @@ def create_contractguard_agent() -> Agent:
             "Use get_data_contract to inspect dataset contracts.\n"
             "Use get_data_quality_report to inspect data quality.\n"
             "Use run_approved_analytics to retrieve business metrics.\n\n"
+            "Use the exact query name 'paid_order_summary' when asked "
+            "for total paid revenue, paid order count, or average paid "
+            "order value.\n"
+            "Never invent or construct analytics query names.\n"
+            "The approved query names are: orders_by_status, "
+            "paid_order_summary, revenue_by_period, revenue_by_country, "
+            "revenue_by_country_and_period.\n\n"
 
             "Only report numerical results returned by the tools.\n"
             "Never invent analytical results or claim unexecuted queries succeeded.\n"

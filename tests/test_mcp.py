@@ -8,7 +8,11 @@ from fastapi.testclient import TestClient
 from mcp import Client
 
 from contractguard import api, mcp_server
-from contractguard.analytics import ApprovedAnalyticsService
+from contractguard.analytics import (
+    ApprovedAnalyticsService,
+    PolicyDecision,
+    PolicyDeniedError,
+)
 from contractguard.ingestion import ingest_synthetic_datasets
 from contractguard.mcp_server import server
 
@@ -175,7 +179,16 @@ def test_get_data_quality_report_returns_aggregated_report(
             assert result.structured_content is not None
 
             assert result.structured_content == expected_report
+            # Dataset names should work regardless of capitalization.
+            capitalized_result = await client.call_tool(
+                "get_data_quality_report",
+                {
+                    "dataset": "Orders",
+                },
+            )
 
+            assert capitalized_result.is_error is False
+            assert capitalized_result.structured_content == expected_report
             # Unknown datasets must be rejected.
             invalid_result = await client.call_tool(
                 "get_data_quality_report",
@@ -314,7 +327,33 @@ def test_run_approved_analytics_executes_only_approved_queries(
                 assert payload["policy_version"] == "1.0.0"
 
                 assert len(payload["contracts_used"]) > 0
+                # Verify that backend governance evidence survives MCP.
+                policy_decisions = payload["policy_decisions"]
 
+                assert len(policy_decisions) > 0
+
+                assert all(
+                    set(decision) == {
+                        "allowed",
+                        "reason",
+                        "policy_id",
+                        "policy_version",
+                    }
+                    for decision in policy_decisions
+                )
+
+                assert all(
+                    decision["allowed"] is True
+                    for decision in policy_decisions
+                )
+
+                assert all(
+                    decision["policy_id"] == (
+                        "contractguard-analyst-policy"
+                    )
+                    and decision["policy_version"] == "1.0.0"
+                    for decision in policy_decisions
+                )
             # A known natural-language alias must resolve to an approved query.
             alias_result = await client.call_tool(
                 "run_approved_analytics",
@@ -348,5 +387,72 @@ def test_run_approved_analytics_executes_only_approved_queries(
             )
 
             assert unknown_result.is_error is True
+
+    anyio.run(run_test)
+def test_run_approved_analytics_returns_structured_policy_denial(
+    monkeypatch,
+) -> None:
+    denied_decision = PolicyDecision(
+        allowed=False,
+        reason="Access to customers.email is denied.",
+        policy_id="contractguard-analyst-policy",
+        policy_version="1.0.0",
+    )
+
+    # Simulate the analytics service rejecting a query.
+    class DeniedAnalyticsService:
+        def query_orders_by_status(self):
+            raise AssertionError("Unexpected analytics method call.")
+
+        def query_paid_order_summary(self):
+            raise PolicyDeniedError(denied_decision)
+
+        def query_revenue_by_period(self):
+            raise AssertionError("Unexpected analytics method call.")
+
+        def query_revenue_by_country(self):
+            raise AssertionError("Unexpected analytics method call.")
+
+        def query_revenue_by_country_and_period(self):
+            raise AssertionError("Unexpected analytics method call.")
+    # Make the MCP server use the simulated service.
+    monkeypatch.setattr(
+        mcp_server,
+        "get_analytics_service",
+        lambda: DeniedAnalyticsService(),
+    )
+
+    async def run_test() -> None:
+        async with Client(server) as client:
+            result = await client.call_tool(
+                "run_approved_analytics",
+                {
+                    "query_name": "paid_order_summary",
+                },
+            )
+
+            assert result.is_error is False
+            assert result.structured_content is not None
+
+            payload = result.structured_content
+
+            assert payload == {
+                "status": "denied",
+                "query_name": "paid_order_summary",
+                "policy_id": "contractguard-analyst-policy",
+                "policy_version": "1.0.0",
+                "policy_decisions": [
+                    {
+                        "allowed": False,
+                        "reason": "Access to customers.email is denied.",
+                        "policy_id": "contractguard-analyst-policy",
+                        "policy_version": "1.0.0",
+                    }
+                ],
+            }
+
+            # A rejected query must never return analytical data.
+            assert "rows" not in payload
+            assert "contracts_used" not in payload
 
     anyio.run(run_test)

@@ -187,7 +187,12 @@ def test_approved_analytics_queries_return_exact_contract_governed_metrics(tmp_p
     ]
 
 
-def test_service_blocks_execution_when_required_column_removed_from_policy(tmp_path: Path) -> None:
+def test_service_blocks_execution_when_required_column_removed_from_policy(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import contractguard.analytics as analytics_module
+    from contractguard.analytics import PolicyDeniedError
     _seed_known_parquet_fixture(tmp_path)
     restrictive_policy = tmp_path / "restrictive.yaml"
     restrictive_policy.write_text(
@@ -219,8 +224,29 @@ deniedOperations: {}
     )
 
     service = ApprovedAnalyticsService(data_dir=tmp_path, policy_path=restrictive_policy)
-    with pytest.raises(PermissionError, match="Country column temporarily restricted"):
+    def unexpected_duckdb_connection(*args, **kwargs):
+        pytest.fail(
+            "DuckDB must not be accessed after a denied policy decision."
+        )
+
+    monkeypatch.setattr(
+        analytics_module.duckdb,
+        "connect",
+        unexpected_duckdb_connection,
+    )
+
+    with pytest.raises(
+        PolicyDeniedError,
+        match="Country column temporarily restricted",
+    ) as exc_info:
         service.query_revenue_by_country()
+
+    decision = exc_info.value.decision
+
+    assert decision.allowed is False
+    assert decision.reason == "Country column temporarily restricted."
+    assert decision.policy_id == "test-restrictive"
+    assert decision.policy_version == "1.0.0"
 
 
 def test_paid_order_summary_returns_revenue_count_and_average(
@@ -257,6 +283,29 @@ def test_paid_order_summary_returns_revenue_count_and_average(
 
     assert result.policy_id == "contractguard-analyst-policy"
     assert result.policy_version == "1.0.0"
+    # Verify that backend governance decisions are preserved.
+    assert len(result.policy_decisions) == 4
+
+    assert all(
+        decision.allowed
+        for decision in result.policy_decisions
+    )
+
+    assert [
+        decision.reason
+        for decision in result.policy_decisions
+    ] == [
+    "Query 'paid_order_summary' is approved by policy 'contractguard-analyst-policy'.",
+    "Column 'orders.order_id' is approved by policy 'contractguard-analyst-policy'.",
+    "Column 'orders.amount_dkk' is approved by policy 'contractguard-analyst-policy'.",
+    "Column 'orders.status' is approved by policy 'contractguard-analyst-policy'.",
+]
+
+    assert all(
+        decision.policy_id == "contractguard-analyst-policy"
+        and decision.policy_version == "1.0.0"
+        for decision in result.policy_decisions
+    )
 
 
 def test_paid_order_summary_returns_zero_and_null_when_no_paid_orders(

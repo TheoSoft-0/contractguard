@@ -11,6 +11,7 @@ dependencies = [
     "mcp>=2.3.0",
     "pydantic-ai-slim[mcp,openai]>=2.81.0",
     "pyyaml>=6.0.2",
+    "uvicorn>=0.57.0",
 ]
 
 [dependency-groups]

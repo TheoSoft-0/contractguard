@@ -355,6 +355,7 @@ dependencies = [
     { name = "mcp" },
     { name = "pydantic-ai-slim", extra = ["mcp", "openai"] },
     { name = "pyyaml" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -372,6 +373,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "pydantic-ai-slim", extras = ["mcp", "openai"], specifier = ">=2.81.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
+    { name = "uvicorn", specifier = ">=0.57.0" },
 ]
 
 [package.metadata.requires-dev]

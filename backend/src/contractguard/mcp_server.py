@@ -1,13 +1,17 @@
 """MCP server exposing approved ContractGuard operations."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
 from mcp.server import MCPServer
 
-from contractguard.analytics import ApprovedAnalyticsService
+from contractguard.analytics import (
+    ApprovedAnalyticsService,
+    PolicyDeniedError,
+)
 from contractguard.contracts import (
     DEFAULT_SCHEMA_PATH,
     validate_contracts_directory,
@@ -75,10 +79,12 @@ def get_data_quality_report(dataset: str) -> dict[str, Any]:
 
     allowed_datasets = {"customers", "orders"}
 
-    if not dataset.strip():
+    normalized_dataset = dataset.strip().casefold()
+
+    if not normalized_dataset:
         raise ValueError("The dataset name cannot be empty.")
 
-    if dataset not in allowed_datasets:
+    if normalized_dataset not in allowed_datasets:
         raise ValueError(
             f"Unknown dataset '{dataset}'. "
             f"Allowed datasets: {sorted(allowed_datasets)}."
@@ -110,12 +116,12 @@ def get_data_quality_report(dataset: str) -> dict[str, Any]:
     if not isinstance(datasets, dict):
         raise TypeError("The quality report dataset collection must be an object.")
 
-    if dataset not in datasets:
+    if normalized_dataset not in datasets:
         raise ValueError(
             f"No quality report exists for dataset '{dataset}'."
         )
 
-    report = datasets[dataset]
+    report = datasets[normalized_dataset]
 
     if not isinstance(report, dict):
         raise TypeError(
@@ -205,6 +211,9 @@ def run_approved_analytics(query_name: str) -> dict[str, Any]:
 
     query_aliases = {
         "total_paid_revenue_and_orders": "paid_order_summary",
+        "total_paid_revenue": "paid_order_summary",
+        "total_paid_revenue_and_paid_orders": "paid_order_summary",
+        "total_paid_revenue_and_order_count": "paid_order_summary",
     }
 
     requested_query_name = query_name.strip().casefold()
@@ -220,20 +229,48 @@ def run_approved_analytics(query_name: str) -> dict[str, Any]:
             f"Approved queries: {sorted(approved_methods)}."
         )
 
-    result = approved_methods[canonical_query_name]()
+    try:
+        result = approved_methods[canonical_query_name]()
+    except PolicyDeniedError as error:
+        decision = error.decision
+
+        return {
+            "status": "denied",
+            "query_name": canonical_query_name,
+            "policy_id": decision.policy_id,
+            "policy_version": decision.policy_version,
+            "policy_decisions": [
+                {
+                    "allowed": decision.allowed,
+                    "reason": decision.reason,
+                    "policy_id": decision.policy_id,
+                    "policy_version": decision.policy_version,
+                }
+            ],
+        }
 
     return {
+        "status": "success",
         "query_name": result.query_name,
         "metric_definition": result.metric_definition,
         "rows": list(result.rows),
         "contracts_used": list(result.contracts_used),
         "policy_id": result.policy_id,
         "policy_version": result.policy_version,
+        "policy_decisions": [
+            {
+                "allowed": decision.allowed,
+                "reason": decision.reason,
+                "policy_id": decision.policy_id,
+                "policy_version": decision.policy_version,
+            }
+            for decision in result.policy_decisions
+        ],
     }
 
 if __name__ == "__main__":
     server.run(
         transport="streamable-http",
-        host="127.0.0.1",
-        port=8001,
+        host=os.getenv("CONTRACTGUARD_MCP_HOST", "127.0.0.1"),
+        port=int(os.getenv("CONTRACTGUARD_MCP_PORT", "8001")),
     )

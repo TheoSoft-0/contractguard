@@ -33,6 +33,20 @@ class PolicyDecision:
     policy_id: str
     policy_version: str
 
+@dataclass(frozen=True)
+class GovernanceEvidence:
+    """Evidence produced by backend governance checks."""
+
+    contracts_used: tuple[dict[str, str], ...]
+    policy_decisions: tuple[PolicyDecision, ...]
+
+
+class PolicyDeniedError(PermissionError):
+    """Raised when a backend access-policy decision denies a request."""
+
+    def __init__(self, decision: PolicyDecision) -> None:
+        self.decision = decision
+        super().__init__(decision.reason)
 
 @dataclass(frozen=True)
 class DatasetAccessRule:
@@ -66,6 +80,7 @@ class AnalyticalQueryResult:
     contracts_used: tuple[dict[str, str], ...]
     policy_id: str
     policy_version: str
+    policy_decisions: tuple[PolicyDecision, ...]
 
 
 def _escape_sql_path(path: Path) -> str:
@@ -188,28 +203,52 @@ class ApprovedAnalyticsService:
         self,
         query_name: str,
         required_columns: list[tuple[str, str]],
-    ) -> tuple[dict[str, str], ...]:
-        q_decision = check_query_access(self.policy, query_name)
-        if not q_decision.allowed:
-            raise PermissionError(q_decision.reason)
+    ) -> GovernanceEvidence:
+        """Validate query and column permissions before accessing datasets."""
+
+        policy_decisions: list[PolicyDecision] = []
+
+        query_decision = check_query_access(self.policy, query_name)
+        policy_decisions.append(query_decision)
+
+        if not query_decision.allowed:
+            raise PolicyDeniedError(query_decision)
 
         needed_datasets: list[str] = []
+
         for dataset, column in required_columns:
-            col_decision = check_column_access(self.policy, dataset, column)
-            if not col_decision.allowed:
-                raise PermissionError(col_decision.reason)
+            column_decision = check_column_access(
+                self.policy,
+                dataset,
+                column,
+            )
+
+            policy_decisions.append(column_decision)
+
+            if not column_decision.allowed:
+                raise PolicyDeniedError(column_decision)
+
             if dataset not in needed_datasets:
                 needed_datasets.append(dataset)
 
         validator = load_odcs_validator(self.schema_path)
         contracts_meta: list[dict[str, str]] = []
+
         for dataset in needed_datasets:
             contract_path = self.contracts_dir / f"{dataset}.odcs.yaml"
-            result = validate_contract_file(contract_path, validator=validator)
+
+            result = validate_contract_file(
+                contract_path,
+                validator=validator,
+            )
+
             if not result.valid:
-                raise ValueError(f"Cannot query dataset '{dataset}': contract is invalid.")
+                raise ValueError(
+                    f"Cannot query dataset '{dataset}': contract is invalid."
+                )
 
             parquet_path = self.data_dir / f"{dataset}.parquet"
+
             if not parquet_path.exists():
                 raise FileNotFoundError(
                     f"Validated Parquet dataset missing for '{dataset}': {parquet_path}"
@@ -223,7 +262,12 @@ class ApprovedAnalyticsService:
                 }
             )
 
-        return tuple(contracts_meta)
+        return GovernanceEvidence(
+            contracts_used=tuple(contracts_meta),
+            policy_decisions=tuple(policy_decisions),
+        )
+
+
 
     def _orders_parquet(self) -> str:
         return _escape_sql_path(self.data_dir / "orders.parquet")
@@ -233,7 +277,7 @@ class ApprovedAnalyticsService:
 
     def query_orders_by_status(self) -> AnalyticalQueryResult:
         """Return order counts and DKK totals broken down by order status (FR-007)."""
-        contracts_used = self._verify_governance(
+        governance = self._verify_governance(
             "orders_by_status",
             [("orders", "order_id"), ("orders", "amount_dkk"), ("orders", "status")],
         )
@@ -272,14 +316,15 @@ class ApprovedAnalyticsService:
                 "Only status='paid' counts toward approved revenue."
             ),
             rows=rows,
-            contracts_used=contracts_used,
+            contracts_used=governance.contracts_used,
+policy_decisions=governance.policy_decisions,
             policy_id=self.policy.policy_id,
             policy_version=self.policy.version,
         )
     def query_paid_order_summary(self) -> AnalyticalQueryResult:
         """Return total paid revenue, order count, and average order value."""
 
-        contracts_used = self._verify_governance(
+        governance = self._verify_governance(
             "paid_order_summary",
             [
                 ("orders", "order_id"),
@@ -340,13 +385,14 @@ class ApprovedAnalyticsService:
                 "Only orders with status='paid' are included."
             ),
             rows=rows,
-            contracts_used=contracts_used,
+            contracts_used=governance.contracts_used,
+policy_decisions=governance.policy_decisions,
             policy_id=self.policy.policy_id,
             policy_version=self.policy.version,
         )
     def query_revenue_by_period(self, include_non_paid: bool = False) -> AnalyticalQueryResult:
         """Return monthly DKK totals, defaulting strictly to approved paid orders (FR-007)."""
-        contracts_used = self._verify_governance(
+        governance = self._verify_governance(
             "revenue_by_period",
             [
                 ("orders", "order_id"),
@@ -400,14 +446,15 @@ class ApprovedAnalyticsService:
             query_name="revenue_by_period",
             metric_definition=definition,
             rows=rows,
-            contracts_used=contracts_used,
+            contracts_used=governance.contracts_used,
+policy_decisions=governance.policy_decisions,
             policy_id=self.policy.policy_id,
             policy_version=self.policy.version,
         )
 
     def query_revenue_by_country(self) -> AnalyticalQueryResult:
         """Return approved paid revenue and paid order count per customer country (FR-007)."""
-        contracts_used = self._verify_governance(
+        governance = self._verify_governance(
             "revenue_by_country",
             [
                 ("orders", "order_id"),
@@ -454,14 +501,15 @@ class ApprovedAnalyticsService:
                 "count grouped by customer country."
             ),
             rows=rows,
-            contracts_used=contracts_used,
+            contracts_used=governance.contracts_used,
+policy_decisions=governance.policy_decisions,
             policy_id=self.policy.policy_id,
             policy_version=self.policy.version,
         )
 
     def query_revenue_by_country_and_period(self) -> AnalyticalQueryResult:
         """Return monthly approved paid revenue broken down by customer country (FR-007)."""
-        contracts_used = self._verify_governance(
+        governance = self._verify_governance(
             "revenue_by_country_and_period",
             [
                 ("orders", "order_id"),
@@ -511,7 +559,8 @@ class ApprovedAnalyticsService:
                 "by UTC month (YYYY-MM) and customer country."
             ),
             rows=rows,
-            contracts_used=contracts_used,
+            contracts_used=governance.contracts_used,
+policy_decisions=governance.policy_decisions,
             policy_id=self.policy.policy_id,
             policy_version=self.policy.version,
         )

@@ -1,0 +1,30 @@
+# Git history
+.git
+
+# Python environments and caches
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+
+# Node dependencies and desktop build output
+node_modules
+desktop/node_modules
+desktop/out
+desktop/dist
+desktop/.vite
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Locally generated data
+data/generated/*
+!data/generated/.gitkeep
+data/runtime/*
+!data/runtime/.gitkeep

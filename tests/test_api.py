@@ -50,7 +50,10 @@ def test_contract_catalog_returns_both_registered_contracts() -> None:
 
 
 def test_paid_order_summary_endpoint_returns_governed_result() -> None:
-    from contractguard.analytics import AnalyticalQueryResult
+    from contractguard.analytics import (
+    AnalyticalQueryResult,
+    PolicyDecision,
+)
     from contractguard.api import get_analytics_service
 
     class StubAnalyticsService:
@@ -74,6 +77,44 @@ def test_paid_order_summary_endpoint_returns_governed_result() -> None:
                 ),
                 policy_id="contractguard-analyst-policy",
                 policy_version="1.0.0",
+                policy_decisions=(
+                    PolicyDecision(
+                        allowed=True,
+                        reason=(
+                            "Query 'paid_order_summary' is approved by policy "
+                            "'contractguard-analyst-policy'."
+                        ),
+                        policy_id="contractguard-analyst-policy",
+                        policy_version="1.0.0",
+                    ),
+                    PolicyDecision(
+                        allowed=True,
+                        reason=(
+                            "Column 'orders.order_id' is approved by policy "
+                            "'contractguard-analyst-policy'."
+                        ),
+                        policy_id="contractguard-analyst-policy",
+                        policy_version="1.0.0",
+                    ),
+                    PolicyDecision(
+                        allowed=True,
+                        reason=(
+                            "Column 'orders.amount_dkk' is approved by policy "
+                            "'contractguard-analyst-policy'."
+                        ),
+                        policy_id="contractguard-analyst-policy",
+                        policy_version="1.0.0",
+                    ),
+                    PolicyDecision(
+                        allowed=True,
+                        reason=(
+                            "Column 'orders.status' is approved by policy "
+                            "'contractguard-analyst-policy'."
+                        ),
+                        policy_id="contractguard-analyst-policy",
+                        policy_version="1.0.0",
+                    ),
+),
             )
 
     app.dependency_overrides[get_analytics_service] = (

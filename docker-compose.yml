@@ -1,0 +1,81 @@
+name: contractguard
+
+x-backend-image: &backend-image
+  image: contractguard-backend:local
+  init: true
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *backend-image
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    command:
+      - uvicorn
+      - contractguard.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+
+    environment:
+      CONTRACTGUARD_MCP_SERVER_URL: "http://mcp:8001/mcp"
+      CONTRACTGUARD_OLLAMA_BASE_URL: "http://host.docker.internal:11434/v1"
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    volumes:
+      - contractguard-data:/app/data
+
+    depends_on:
+      mcp:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  mcp:
+    <<: *backend-image
+
+    command:
+      - python
+      - -m
+      - contractguard.mcp_server
+
+    environment:
+      CONTRACTGUARD_MCP_HOST: "0.0.0.0"
+      CONTRACTGUARD_MCP_PORT: "8001"
+
+    expose:
+      - "8001"
+    ports:
+      - "127.0.0.1:8001:8001"
+
+    volumes:
+      - contractguard-data:/app/data
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 8001), timeout=2).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  contractguard-data:

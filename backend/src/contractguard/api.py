@@ -6,8 +6,12 @@ import json
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from pydantic_ai.exceptions import AgentRunError
 
+from contractguard.agent import create_contractguard_agent
+from contractguard.agent_activity import build_agent_activity
 from contractguard.analytics import ApprovedAnalyticsService
 from contractguard.contracts import (
     DEFAULT_SCHEMA_PATH,
@@ -31,6 +35,10 @@ QUALITY_REPORT_PATH = (
 )
 
 ODCS_SCHEMA_PATH = PROJECT_ROOT / DEFAULT_SCHEMA_PATH
+class AgentQuestion(BaseModel):
+    """Validate questions sent to the ContractGuard AI agent."""
+
+    question: str = Field(min_length=1, max_length=4000)
 app = FastAPI(
     title="ContractGuard API",
     description="Backend API for contract-governed data access.",
@@ -87,6 +95,64 @@ def get_contract_catalog() -> dict[str, object]:
         "valid_count": valid_count,
         "invalid_count": invalid_count,
         "contracts": contracts,
+    }
+@app.post("/agent/chat")
+async def chat_with_agent(
+    request: AgentQuestion,
+) -> dict[str, object]:
+    """Send a question to the ContractGuard AI agent."""
+
+    agent = create_contractguard_agent()
+
+    try:
+        async with agent:
+            result = await agent.run(request.question)
+
+        return {
+            "answer": result.output,
+            "activity": build_agent_activity(result.new_messages()),
+        }
+
+    except AgentRunError as error:
+        raise HTTPException(
+            status_code=502,
+            detail="The AI agent could not complete the request.",
+        ) from error
+@app.get("/quality-reports")
+def get_quality_reports() -> dict[str, object]:
+    """Return aggregated data quality reports."""
+
+    if not QUALITY_REPORT_PATH.exists():
+        return {
+            "status": "not_generated",
+            "datasets": [],
+        }
+
+    try:
+        saved_report = json.loads(
+            QUALITY_REPORT_PATH.read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(
+            status_code=500,
+            detail="The saved quality report could not be read.",
+        ) from error
+
+    datasets = (
+        saved_report.get("datasets")
+        if isinstance(saved_report, dict)
+        else None
+    )
+
+    if not isinstance(datasets, dict):
+        raise HTTPException(
+            status_code=500,
+            detail="The saved quality report has an invalid structure.",
+        )
+
+    return {
+        "status": "available",
+        "datasets": list(datasets.values()),
     }
 @app.post("/ingestion/synthetic")
 def ingest_synthetic_data() -> dict[str, object]:

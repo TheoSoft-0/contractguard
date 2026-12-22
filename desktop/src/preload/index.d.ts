@@ -27,12 +27,37 @@ declare global {
     limitations?: string
   }
 
+  interface ContractFieldRelationship {
+    type: string
+    target: string
+  }
+  interface ContractFieldLogicalTypeOptions {
+    timezone: boolean | null
+    default_timezone: string | null
+    format: string | null
+    minimum: number | null
+  }
+  interface ContractField {
+    id: string
+    name: string
+    logical_type: string | null
+    physical_type: string | null
+    required: boolean
+    unique: boolean
+    primary_key: boolean
+    description: string | null
+    allowed_values: string[]
+    relationships: ContractFieldRelationship[]
+    logical_type_options: ContractFieldLogicalTypeOptions
+  }
+
   interface ContractSummary {
     contract_id: string
     name: string
     version: string
     api_version: string
     description: ContractDescription | null
+    fields: ContractField[]
     valid: boolean
     issues: ContractIssue[]
   }

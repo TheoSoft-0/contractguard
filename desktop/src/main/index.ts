@@ -147,6 +147,68 @@ app.whenReady().then(() => {
           (description.limitations === undefined || typeof description.limitations === 'string')
         )
       }
+      const isContractFieldRelationship = (value: unknown): value is ContractFieldRelationship => {
+        if (typeof value !== 'object' || value === null) {
+          return false
+        }
+
+        return (
+          'type' in value &&
+          typeof value.type === 'string' &&
+          'target' in value &&
+          typeof value.target === 'string'
+        )
+      }
+      const isContractFieldLogicalTypeOptions = (
+        value: unknown
+      ): value is ContractFieldLogicalTypeOptions => {
+        if (typeof value !== 'object' || value === null) {
+          return false
+        }
+
+        return (
+          'timezone' in value &&
+          (value.timezone === null || typeof value.timezone === 'boolean') &&
+          'default_timezone' in value &&
+          (value.default_timezone === null || typeof value.default_timezone === 'string') &&
+          'format' in value &&
+          (value.format === null || typeof value.format === 'string') &&
+          'minimum' in value &&
+          (value.minimum === null || typeof value.minimum === 'number')
+        )
+      }
+      const isContractField = (value: unknown): value is ContractField => {
+        if (typeof value !== 'object' || value === null) {
+          return false
+        }
+
+        return (
+          'id' in value &&
+          typeof value.id === 'string' &&
+          'name' in value &&
+          typeof value.name === 'string' &&
+          'logical_type' in value &&
+          (value.logical_type === null || typeof value.logical_type === 'string') &&
+          'physical_type' in value &&
+          (value.physical_type === null || typeof value.physical_type === 'string') &&
+          'required' in value &&
+          typeof value.required === 'boolean' &&
+          'unique' in value &&
+          typeof value.unique === 'boolean' &&
+          'primary_key' in value &&
+          typeof value.primary_key === 'boolean' &&
+          'description' in value &&
+          (value.description === null || typeof value.description === 'string') &&
+          'logical_type_options' in value &&
+          isContractFieldLogicalTypeOptions(value.logical_type_options) &&
+          'allowed_values' in value &&
+          Array.isArray(value.allowed_values) &&
+          value.allowed_values.every((item: unknown) => typeof item === 'string') &&
+          'relationships' in value &&
+          Array.isArray(value.relationships) &&
+          value.relationships.every(isContractFieldRelationship)
+        )
+      }
       const contractsAreValid = body.contracts.every((contract: unknown) => {
         if (typeof contract !== 'object' || contract === null) {
           return false
@@ -163,6 +225,9 @@ app.whenReady().then(() => {
           typeof contract.api_version === 'string' &&
           'description' in contract &&
           isContractDescription(contract.description) &&
+          'fields' in contract &&
+          Array.isArray(contract.fields) &&
+          contract.fields.every(isContractField) &&
           'valid' in contract &&
           typeof contract.valid === 'boolean' &&
           'issues' in contract &&

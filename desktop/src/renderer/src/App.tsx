@@ -165,6 +165,7 @@ function Dashboard(): React.JSX.Element {
 function DataContractsPanel(): React.JSX.Element {
   const [result, setResult] = useState<ContractsResult | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [selectedContractId, setSelectedContractId] = useState<string | null>(null)
 
   useEffect(() => {
     let isActive = true
@@ -200,12 +201,17 @@ function DataContractsPanel(): React.JSX.Element {
   const contractsData = result?.ok ? result.data : null
   const errorMessage = result && !result.ok ? result.message : null
 
+  const selectedContract =
+    contractsData?.contracts.find((contract) => contract.contract_id === selectedContractId) ??
+    contractsData?.contracts[0] ??
+    null
+
   return (
     <section className="content-card section-placeholder">
       <div className="card-heading">
         <div>
           <h2>Registered data contracts</h2>
-          <p>Contract information retrieved from the backend.</p>
+          <p>Select a data product to inspect its contract and fields.</p>
         </div>
 
         <span className="count-label">
@@ -227,53 +233,173 @@ function DataContractsPanel(): React.JSX.Element {
             <div className="placeholder-item">Invalid contracts: {contractsData.invalid_count}</div>
           </div>
 
-          {contractsData.contracts.map((contract) => (
-            <div className="contract-row" key={contract.contract_id}>
-              <div className="contract-info">
+          <div className="contract-selector-list">
+            {contractsData.contracts.map((contract) => (
+              <button
+                key={contract.contract_id}
+                type="button"
+                className="contract-selector-button"
+                aria-pressed={selectedContract?.contract_id === contract.contract_id}
+                onClick={() => setSelectedContractId(contract.contract_id)}
+              >
                 <strong>{contract.name}</strong>
                 <span>{contract.contract_id}</span>
-                <span>ODCS version: {contract.api_version}</span>
-                {contract.description && (
-                  <div className="contract-description">
-                    {contract.description.purpose && (
-                      <p>
-                        <strong>Purpose:</strong> {contract.description.purpose}
-                      </p>
-                    )}
+                <span>v{contract.version}</span>
+              </button>
+            ))}
+          </div>
 
-                    {contract.description.usage && (
-                      <p>
-                        <strong>Usage:</strong> {contract.description.usage}
-                      </p>
-                    )}
+          {selectedContract && (
+            <div className="contract-detail">
+              <div className="contract-detail-heading">
+                <div>
+                  <h3>{selectedContract.name}</h3>
+                  <p>{selectedContract.contract_id}</p>
+                </div>
 
-                    {contract.description.limitations && (
-                      <p>
-                        <strong>Limitations:</strong> {contract.description.limitations}
-                      </p>
-                    )}
-                  </div>
-                )}
+                <div className="contract-detail-status">
+                  <span className="version-label">Contract v{selectedContract.version}</span>
 
-                {contract.issues.length > 0 && (
-                  <div className="contract-issues">
-                    <strong>Validation issues</strong>
-
-                    {contract.issues.map((issue, index) => (
-                      <div key={`${issue.path}-${index}`}>
-                        <span>{issue.path}</span>
-                        <p>{issue.message}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                  <span className="status-label">
+                    {selectedContract.valid ? 'Valid' : 'Invalid'}
+                  </span>
+                </div>
               </div>
 
-              <span className="version-label">v{contract.version}</span>
+              <p className="contract-api-version">
+                ODCS specification version: {selectedContract.api_version}
+              </p>
 
-              <span className="status-label">{contract.valid ? 'Valid' : 'Invalid'}</span>
+              {selectedContract.description && (
+                <div className="contract-description">
+                  {selectedContract.description.purpose && (
+                    <p>
+                      <strong>Purpose:</strong> {selectedContract.description.purpose}
+                    </p>
+                  )}
+
+                  {selectedContract.description.usage && (
+                    <p>
+                      <strong>Usage:</strong> {selectedContract.description.usage}
+                    </p>
+                  )}
+
+                  {selectedContract.description.limitations && (
+                    <p>
+                      <strong>Limitations:</strong> {selectedContract.description.limitations}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {selectedContract.issues.length > 0 && (
+                <div className="contract-issues">
+                  <strong>Validation issues</strong>
+
+                  {selectedContract.issues.map((issue, index) => (
+                    <div key={`${issue.path}-${index}`}>
+                      <span>{issue.path}</span>
+                      <p>{issue.message}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="contract-fields-section">
+                <div className="card-heading">
+                  <div>
+                    <h3>Field definitions</h3>
+                    <p>{selectedContract.fields.length} fields defined by this contract.</p>
+                  </div>
+                </div>
+
+                {selectedContract.fields.length > 0 ? (
+                  <div className="contract-fields-table-wrapper">
+                    <table className="contract-fields-table">
+                      <thead>
+                        <tr>
+                          <th>Field</th>
+                          <th>Logical type</th>
+                          <th>Physical type</th>
+                          <th>Required</th>
+                          <th>Description</th>
+                          <th>Additional rules</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {selectedContract.fields.map((field) => (
+                          <tr key={field.id}>
+                            <td>
+                              <strong>{field.name}</strong>
+                            </td>
+
+                            <td>{field.logical_type ?? 'Not specified'}</td>
+
+                            <td>{field.physical_type ?? 'Not specified'}</td>
+
+                            <td>{field.required ? 'Yes' : 'No'}</td>
+
+                            <td>{field.description ?? 'No description provided.'}</td>
+
+                            <td>
+                              {field.unique && <p>Unique</p>}
+
+                              {field.primary_key && <p>Primary key</p>}
+
+                              {field.allowed_values.length > 0 && (
+                                <p>Allowed values: {field.allowed_values.join(', ')}</p>
+                              )}
+
+                              {field.relationships.map((relationship, index) => (
+                                <p key={`${relationship.target}-${index}`}>
+                                  {relationship.type}: {relationship.target}
+                                </p>
+                              ))}
+
+                              {field.logical_type_options.timezone !== null && (
+                                <p>
+                                  Timezone:{' '}
+                                  {field.logical_type_options.timezone ? 'Enabled' : 'Disabled'}
+                                </p>
+                              )}
+
+                              {field.logical_type_options.default_timezone !== null && (
+                                <p>
+                                  Default timezone: {field.logical_type_options.default_timezone}
+                                </p>
+                              )}
+
+                              {field.logical_type_options.format !== null && (
+                                <p>Timestamp format: {field.logical_type_options.format}</p>
+                              )}
+
+                              {field.logical_type_options.minimum !== null && (
+                                <p>Minimum value: {field.logical_type_options.minimum}</p>
+                              )}
+
+                              {!field.unique &&
+                                !field.primary_key &&
+                                field.allowed_values.length === 0 &&
+                                field.relationships.length === 0 &&
+                                field.logical_type_options.timezone === null &&
+                                field.logical_type_options.default_timezone === null &&
+                                field.logical_type_options.format === null &&
+                                field.logical_type_options.minimum === null && (
+                                  <span>None specified</span>
+                                )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>No field definitions are available for this contract.</p>
+                )}
+              </div>
             </div>
-          ))}
+          )}
         </>
       ) : (
         <p>No contract information was received.</p>
@@ -281,6 +407,7 @@ function DataContractsPanel(): React.JSX.Element {
     </section>
   )
 }
+
 function DataQualityPanel(): React.JSX.Element {
   const [result, setResult] = useState<QualityReportsResult | null>(null)
 

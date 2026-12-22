@@ -29,10 +29,7 @@ def test_contract_catalog_returns_both_registered_contracts() -> None:
     assert payload["valid_count"] == 2
     assert payload["invalid_count"] == 0
 
-    contracts_by_id = {
-        contract["contract_id"]: contract
-        for contract in payload["contracts"]
-    }
+    contracts_by_id = {contract["contract_id"]: contract for contract in payload["contracts"]}
 
     assert set(contracts_by_id) == {
         "contractguard-customers",
@@ -47,9 +44,7 @@ def test_contract_catalog_returns_both_registered_contracts() -> None:
                 "Defines the structure and rules for synthetic "
                 "customer records used by ContractGuard."
             ),
-            "usage": (
-                "Provides customer information for approved business analysis."
-            ),
+            "usage": ("Provides customer information for approved business analysis."),
             "limitations": (
                 "Contains synthetic data only. Email addresses are sensitive "
                 "personal information and must not be exposed to the analyst agent."
@@ -60,10 +55,7 @@ def test_contract_catalog_returns_both_registered_contracts() -> None:
                 "Defines the structure and rules for synthetic "
                 "customer orders used by ContractGuard."
             ),
-            "usage": (
-                "Used for approved business analysis by the ContractGuard "
-                "analyst agent."
-            ),
+            "usage": ("Used for approved business analysis by the ContractGuard analyst agent."),
             "limitations": (
                 "Contains synthetic data only. It does not represent real transactions."
             ),
@@ -81,9 +73,9 @@ def test_contract_catalog_returns_both_registered_contracts() -> None:
 
 def test_paid_order_summary_endpoint_returns_governed_result() -> None:
     from contractguard.analytics import (
-    AnalyticalQueryResult,
-    PolicyDecision,
-)
+        AnalyticalQueryResult,
+        PolicyDecision,
+    )
     from contractguard.api import get_analytics_service
 
     class StubAnalyticsService:
@@ -144,12 +136,10 @@ def test_paid_order_summary_endpoint_returns_governed_result() -> None:
                         policy_id="contractguard-analyst-policy",
                         policy_version="1.0.0",
                     ),
-),
+                ),
             )
 
-    app.dependency_overrides[get_analytics_service] = (
-        lambda: StubAnalyticsService()
-    )
+    app.dependency_overrides[get_analytics_service] = lambda: StubAnalyticsService()
 
     try:
         response = client.get("/analytics/paid-order-summary")
@@ -180,14 +170,13 @@ def test_paid_order_summary_endpoint_returns_governed_result() -> None:
         }
     ]
 
+
 def test_synthetic_ingestion_endpoint_saves_quality_reports(
     tmp_path,
     monkeypatch,
 ) -> None:
     generated_directory = tmp_path / "generated"
-    quality_report_path = (
-        tmp_path / "runtime" / "quality-reports.json"
-    )
+    quality_report_path = tmp_path / "runtime" / "quality-reports.json"
 
     # Keep generated test files outside the actual project data directory.
     monkeypatch.setattr(
@@ -240,3 +229,89 @@ def test_synthetic_ingestion_endpoint_saves_quality_reports(
     assert "rejections" not in customers
     assert "rejections" not in orders
     assert "email" not in response.text
+
+
+def test_contract_catalog_returns_field_definitions() -> None:
+    response = client.get("/contracts")
+
+    assert response.status_code == 200
+
+    contracts_by_id = {
+        contract["contract_id"]: contract for contract in response.json()["contracts"]
+    }
+
+    customers = {
+        field["name"]: field for field in contracts_by_id["contractguard-customers"]["fields"]
+    }
+
+    orders = {field["name"]: field for field in contracts_by_id["contractguard-orders"]["fields"]}
+
+    assert set(customers) == {"customer_id", "country", "email"}
+    assert set(orders) == {
+        "order_id",
+        "customer_id",
+        "order_timestamp",
+        "amount_dkk",
+        "status",
+    }
+
+    expected_types = {
+        "customer_id": ("string", "VARCHAR"),
+        "country": ("string", "VARCHAR"),
+        "email": ("string", "VARCHAR"),
+    }
+
+    for name, (logical_type, physical_type) in expected_types.items():
+        assert customers[name]["logical_type"] == logical_type
+        assert customers[name]["physical_type"] == physical_type
+
+    expected_order_types = {
+        "order_id": ("string", "VARCHAR"),
+        "customer_id": ("string", "VARCHAR"),
+        "order_timestamp": ("timestamp", "TIMESTAMP WITH TIME ZONE"),
+        "amount_dkk": ("number", "DECIMAL(12,2)"),
+        "status": ("string", "VARCHAR"),
+    }
+
+    for name, (logical_type, physical_type) in expected_order_types.items():
+        assert orders[name]["logical_type"] == logical_type
+        assert orders[name]["physical_type"] == physical_type
+
+    for field in [*customers.values(), *orders.values()]:
+        assert field["required"] is True
+        assert field["description"]
+
+    assert customers["customer_id"]["unique"] is True
+    assert customers["customer_id"]["primary_key"] is True
+
+    assert orders["order_id"]["unique"] is True
+    assert orders["order_id"]["primary_key"] is True
+
+    assert "sensitive personal information" in (customers["email"]["description"].strip())
+
+    assert orders["customer_id"]["relationships"] == [
+        {
+            "type": "foreignKey",
+            "target": "customers.odcs.yaml#/schema/customers/properties/customer_id",
+        }
+    ]
+
+    assert orders["status"]["allowed_values"] == [
+        "pending",
+        "paid",
+        "cancelled",
+        "refunded",
+    ]
+    assert orders["order_timestamp"]["logical_type_options"] == {
+        "timezone": True,
+        "default_timezone": "UTC",
+        "format": "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "minimum": None,
+    }
+
+    assert orders["amount_dkk"]["logical_type_options"] == {
+        "timezone": None,
+        "default_timezone": None,
+        "format": None,
+        "minimum": 0,
+    }

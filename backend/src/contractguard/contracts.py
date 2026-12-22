@@ -82,6 +82,128 @@ def get_contract_description(
     return description or None
 
 
+def get_contract_fields(
+    document: dict[str, Any] | None,
+) -> list[dict[str, object]]:
+    """Return field definitions from a validated ODCS contract."""
+
+    if document is None:
+        return []
+
+    schemas = document.get("schema")
+
+    if not isinstance(schemas, list):
+        return []
+
+    fields: list[dict[str, object]] = []
+
+    for schema in schemas:
+        if not isinstance(schema, dict):
+            continue
+
+        properties = schema.get("properties")
+
+        if not isinstance(properties, list):
+            continue
+
+        for property_document in properties:
+            if not isinstance(property_document, dict):
+                continue
+
+            field_id = _optional_str(property_document, "id")
+            field_name = _optional_str(property_document, "name") or field_id
+
+            if field_name is None:
+                continue
+            raw_logical_type_options = property_document.get("logicalTypeOptions")
+            logical_type_options = (
+                raw_logical_type_options if isinstance(raw_logical_type_options, dict) else {}
+            )
+
+            raw_minimum = logical_type_options.get("minimum")
+            minimum = (
+                raw_minimum
+                if isinstance(raw_minimum, (int, float)) and not isinstance(raw_minimum, bool)
+                else None
+            )
+            allowed_values: list[str] = []
+            raw_enum = property_document.get("enum")
+
+            if isinstance(raw_enum, list):
+                for enum_item in raw_enum:
+                    if not isinstance(enum_item, dict):
+                        continue
+
+                    enum_value = enum_item.get("value")
+
+                    if isinstance(enum_value, str):
+                        allowed_values.append(enum_value)
+
+            relationships: list[dict[str, str]] = []
+            raw_relationships = property_document.get("relationships")
+
+            if isinstance(raw_relationships, list):
+                for relationship in raw_relationships:
+                    if not isinstance(relationship, dict):
+                        continue
+
+                    relationship_type = _optional_str(
+                        relationship,
+                        "type",
+                    )
+                    target = _optional_str(relationship, "to")
+
+                    if relationship_type is not None and target is not None:
+                        relationships.append(
+                            {
+                                "type": relationship_type,
+                                "target": target,
+                            }
+                        )
+
+            fields.append(
+                {
+                    "id": field_id or field_name,
+                    "name": field_name,
+                    "logical_type": _optional_str(
+                        property_document,
+                        "logicalType",
+                    ),
+                    "physical_type": _optional_str(
+                        property_document,
+                        "physicalType",
+                    ),
+                    "required": property_document.get("required") is True,
+                    "unique": property_document.get("unique") is True,
+                    "primary_key": property_document.get("primaryKey") is True,
+                    "description": _optional_str(
+                        property_document,
+                        "description",
+                    ),
+                    "allowed_values": allowed_values,
+                    "relationships": relationships,
+                    "logical_type_options": {
+                        "timezone": (
+                            logical_type_options.get("timezone")
+                            if isinstance(logical_type_options.get("timezone"), bool)
+                            else None
+                        ),
+                        "default_timezone": _optional_str(
+                            logical_type_options,
+                            "defaultTimezone",
+                        ),
+                        "format": _optional_str(
+                            logical_type_options,
+                            "format",
+                        ),
+                        "minimum": minimum,
+                    },
+                }
+            )
+
+    return fields
+
+
 def validate_contract_file(
     contract_path: Path,
     validator: Validator | None = None,

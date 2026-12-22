@@ -16,6 +16,7 @@ from contractguard.analytics import ApprovedAnalyticsService
 from contractguard.contracts import (
     DEFAULT_SCHEMA_PATH,
     get_contract_description,
+    get_contract_fields,
     validate_contracts_directory,
 )
 from contractguard.ingestion import (
@@ -74,6 +75,7 @@ def get_contract_catalog() -> dict[str, object]:
             "version": result.version,
             "api_version": result.api_version,
             "description": get_contract_description(result.document),
+            "fields": get_contract_fields(result.document),
             "valid": result.valid,
             "issues": [
                 {

@@ -58,3 +58,6 @@ logs/
 
 # Editor and IDE
 .idea/
+
+# Private local development notes
+START_NEW_CHAT_PROMPT.md

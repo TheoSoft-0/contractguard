@@ -1,226 +1,401 @@
 # ContractGuard — Architecture
 
-Status: Proposed architecture. Details will be confirmed during implementation.
+**Status: Implemented architecture.**
+
+This document describes the implemented first-release architecture.
+
+The application runs locally on macOS. Docker Compose manages its Python services.
 
 ## 1. System boundary
 
-ContractGuard is a local desktop application.
+ContractGuard consists of three execution environments:
 
-The desktop interface runs on the macOS host. The Python backend runs in
-Docker-managed containers. Ollama runs locally on the host computer.
+1. The Electron desktop application runs on the macOS host.
+2. The FastAPI API and MCP server run in Docker containers.
+3. Ollama runs directly on the macOS host.
 
-No public hosting is required.
+The desktop communicates with FastAPI through a local HTTP connection.
+
+The API communicates with the separate MCP container. The agent communicates with Ollama.
+
+Persistent application data is stored in a named Docker volume.
+
+No cloud hosting or paid model API is required.
 
 ## 2. Component diagram
 
 ```mermaid
 flowchart TB
     User[User]
-    Desktop[Electron desktop application]
-    UI[React and TypeScript interface]
-    API[FastAPI application API]
-    Agent[PydanticAI agent]
-    MCPClient[MCP client]
-    MCPServer[MCP server]
-    Policy[Policy enforcement]
-    Contract[Contract registry and validator]
-    Ingestion[Data ingestion and quality checks]
-    Query[Approved query service]
-    DuckDB[DuckDB]
-    Parquet[Parquet datasets]
-    Ollama[Ollama local model]
+
+    subgraph Host["macOS host"]
+        Desktop[Electron desktop application]
+        Renderer[React and TypeScript]
+        Main[Electron main process]
+        Preload[Electron preload API]
+        Ollama[Ollama local model]
+    end
+
+    subgraph Docker["Docker Compose"]
+        API[FastAPI application]
+        Agent[PydanticAI agent]
+        MCP[MCP server]
+        Contracts[Contract registry and validation]
+        Ingestion[Data ingestion]
+        Analytics[Approved analytics and policy enforcement]
+        Parquet[Parquet datasets]
+        DuckDB[DuckDB]
+        Volume[Persistent data volume]
+    end
 
     User --> Desktop
-    Desktop --> UI
-    UI -->|Local API requests| API
+    Desktop --> Renderer
+    Renderer --> Preload
+    Preload --> Main
+    Main -->|HTTP localhost:8000| API
+
     API --> Agent
     Agent --> Ollama
-    Agent --> MCPClient
-    MCPClient --> MCPServer
-    MCPServer --> Policy
-    MCPServer --> Contract
-    MCPServer --> Query
-    Ingestion --> Contract
+    Agent -->|MCP client| MCP
+
+    MCP --> Contracts
+    MCP --> Analytics
+    MCP -->|Quality reports| Volume
+
+    API --> Ingestion
+    Ingestion --> Contracts
     Ingestion --> Parquet
-    Query --> DuckDB
-    DuckDB --> Parquet
+    Parquet --> Volume
+
+    Analytics --> DuckDB
+    DuckDB --> Volume
 ```
 
-This diagram describes logical responsibilities. It does not yet prescribe the
-number of processes or containers.
+The diagram shows logical responsibilities and communication paths.
+
+The API and MCP server use separate Docker containers.
+
+The PydanticAI agent runs inside the API service.
+
+Ollama runs outside Docker on the macOS host.
 
 ## 3. Desktop application
 
-Planned technologies:
+**Technologies:** Electron, React, TypeScript, and CSS.
 
-- Electron.
-- React.
-- TypeScript.
-- CSS.
+The desktop application has six navigation sections:
 
-Electron provides the desktop application window and application lifecycle.
+1. Dashboard.
+2. Data contracts.
+3. Data quality.
+4. Analytics.
+5. AI assistant.
+6. Settings.
 
-React renders the interface.
+The React renderer displays the application interface.
 
-TypeScript is used for frontend application code.
+The Electron main process handles backend HTTP requests through IPC handlers.
 
-The renderer must not receive unrestricted access to operating-system or
-Node.js capabilities. Electron security settings and preload communication
-must be configured deliberately.
+The preload script exposes a typed application API through Electron's context bridge.
 
-The desktop application communicates with the backend through a local API.
+The renderer calls the exposed API through `window.api`.
+
+The renderer does not directly make backend HTTP requests.
+
+The Dashboard checks backend and local model availability.
+
+The Settings section provides manual availability checks and readable errors.
+
+The AI assistant displays answers and structured agent activity.
 
 ## 4. Python backend
 
-Planned technologies:
+The Python backend is implemented in `backend/src/contractguard/`.
 
-- Python.
-- FastAPI.
-- Pydantic.
-- PydanticAI.
+| Module              | Responsibility                                                     |
+| ------------------- | ------------------------------------------------------------------ |
+| `api.py`            | FastAPI application and HTTP endpoints.                            |
+| `agent.py`          | PydanticAI agent configuration and MCP tool integration.           |
+| `agent_activity.py` | Converts agent messages into structured activity records.          |
+| `agent_cli.py`      | Command-line interface for the agent.                              |
+| `analytics.py`      | Approved analytical operations and backend policy enforcement.     |
+| `contracts.py`      | Contract loading, ODCS validation, and contract metadata.          |
+| `ingestion.py`      | Synthetic data generation, record validation, and Parquet writing. |
+| `mcp_server.py`     | MCP server and its four registered tools.                          |
 
-The backend owns application rules and data access.
+The API coordinates application services.
 
-The user interface must not enforce data permissions. The backend must enforce
-them for every request.
+The backend owns data access, request validation, and permission enforcement.
 
-The backend should use clearly separated modules for:
-
-- API routes.
-- Contract registry.
-- Contract validation.
-- Data ingestion.
-- Data-quality validation.
-- Policy enforcement.
-- Query planning and execution.
-- MCP tools.
-- Agent coordination.
-- Audit and activity records.
-
-The final module boundaries will be specified before implementation.
+The desktop interface does not independently enforce data-access permissions.
 
 ## 5. Contract processing
 
-Contract files will be stored as YAML under `contracts/`.
+Contract documents are stored under `contracts/`.
 
-The application will validate contract documents against the official ODCS
-schema.
+The first release contains two contracts:
 
-Data-record quality checks are a separate execution concern. The ingestion
-pipeline must evaluate the applicable requirements and report failures.
+- `contracts/customers.odcs.yaml`
+- `contracts/orders.odcs.yaml`
 
-Do not assume every desired business validation rule is automatically
-implemented by validating the ODCS document itself.
+Both use ODCS version 3.2.0.
 
-## 6. Data storage and query execution
+The official local JSON Schema is stored at:
 
-Accepted data will be stored in Parquet files.
+`contracts/schemas/odcs-json-schema-v3.2.0.json`
 
-DuckDB will query the Parquet files.
+The `contracts.py` module loads and validates the contract documents.
 
-DuckDB is embedded in the application process. It does not require a separate
-database server for the initial project.
+The `/contracts` API endpoint returns registered contract information.
 
-The query service will expose approved metrics, dimensions, and filters.
+The returned information includes descriptions, versions, fields, and validation status.
 
-The agent must not connect directly to DuckDB or read Parquet files.
+The desktop displays this information in its Data contracts section.
 
-## 7. Agent access flow
+Contract-document validation and incoming-record validation are separate operations.
 
-The intended request flow is:
+Validating a contract document does not automatically validate every incoming record.
 
-1. The user enters a business question in the desktop interface.
-2. The backend sends the question to the agent.
-3. The agent determines what information is needed.
-4. The agent requests an approved MCP tool operation.
-5. The backend validates the tool input.
-6. The policy component checks the agent's permissions.
-7. The query service checks the requested metric, dimensions, and filters.
-8. DuckDB executes the approved query against Parquet data.
-9. The backend validates and structures the result.
-10. The agent receives the result and prepares an answer.
-11. The desktop interface displays the answer and supporting evidence.
+## 6. Data generation, ingestion, and quality
 
-The backend is authoritative for permissions. A model response cannot override
-a backend denial.
+The `ingestion.py` module generates synthetic Customers and Orders records.
 
-## 8. MCP integration
+The ingestion process applies the corresponding contract requirements.
 
-MCP will provide structured tool interfaces to the agent.
+Accepted records are written to Parquet files.
 
-Potential tools include:
+Rejected records are reported with their validation failures.
 
-- List available data products.
-- Retrieve a data contract.
-- Retrieve a data-quality report.
-- Execute an approved analytical query.
+Quality reports record examined, accepted, and rejected record counts.
 
-The MCP SDK version and supported transport must be checked before choosing
-the final process arrangement.
+The generated datasets and runtime reports are stored under `/app/data/` inside Docker.
 
-The MCP tool interface must not expose arbitrary database execution.
+The Docker volume preserves data when containers are stopped or recreated.
 
-## 9. Local AI model
+Previously verified synthetic ingestion results:
 
-Ollama runs on the macOS host.
+| Dataset   | Examined | Accepted | Rejected |
+| --------- | -------: | -------: | -------: |
+| Customers |       24 |       24 |        0 |
+| Orders    |      120 |      120 |        0 |
 
-The Python backend will need to communicate with the local Ollama service.
+## 7. Data storage and query execution
 
-If the backend runs inside Docker Desktop, host-service networking must be
-configured and tested. On Docker Desktop for macOS, `host.docker.internal` is
-a candidate hostname for reaching a service on the host.
+Parquet provides persistent analytical dataset storage.
 
-This connection must be verified with a small test before agent integration.
+DuckDB reads and queries the Parquet datasets.
 
-No model API key or paid external model service is required.
+DuckDB is embedded in the backend process. It does not require a separate database container.
 
-## 10. Container boundary
+The `analytics.py` module exposes approved analytical operations.
 
-Docker Compose will manage the backend and any supporting container services.
+The agent cannot directly access DuckDB or Parquet files.
 
-DuckDB is embedded in the backend and does not need its own container.
+The approved analytical operations are:
 
-The Electron desktop application is a host application. It is not required to
-run inside Docker.
+- `orders_by_status`
+- `paid_order_summary`
+- `revenue_by_period`
+- `revenue_by_country`
+- `revenue_by_country_and_period`
 
-Persistent application data must be stored outside the disposable container
-filesystem. The exact bind mounts or volumes will be defined in the Docker
-configuration.
+The backend validates the requested operation and its parameters.
 
-The backend API should bind to the local machine only by default.
+Unsupported operations are rejected.
 
-## 11. Data and security boundaries
+Arbitrary model-generated SQL is not accepted.
 
-The initial application uses synthetic data only.
+## 8. Backend policy enforcement
 
-The agent receives only the data returned by approved tools.
+Agent permissions are defined separately from data contracts.
 
-The backend must:
+The policy document is:
 
-- Validate tool inputs.
-- Check dataset permissions.
-- Check field permissions.
-- Check metric and dimension permissions.
-- Limit result size.
-- Use parameterised filters.
-- Reject unsupported operations.
-- Avoid logging secrets or unnecessary sensitive values.
+`policies/agent-access-policy.yaml`
 
-A natural-language instruction is not an access-control mechanism.
+The analyst policy defines permitted analytical operations and column access.
 
-## 12. Open architectural questions
+It prohibits access to customer email addresses.
 
-These decisions require technical investigation before implementation:
+It also prohibits unrestricted SQL execution.
 
-1. The exact ODCS schema file and validation library.
-2. How contract-defined quality requirements map to executable checks.
-3. The MCP SDK version and transport.
-4. Whether MCP components run in the API process or separately.
-5. The exact FastAPI and agent integration boundary.
-6. The method for connecting the container to Ollama on macOS.
-7. The frontend build and packaging approach.
-8. How persistent local data is mounted and backed up.
-9. The exact testing strategy for Electron and React.
+The backend checks permissions before executing analytical operations.
 
-These are deliberately unresolved. We should decide them using official
-documentation and small tests rather than assumptions.
+Policy decisions include whether access was allowed and the reason.
+
+The response includes the policy identifier and version.
+
+A model instruction cannot override a backend permission denial.
+
+## 9. Agent access flow
+
+The implemented request flow is:
+
+1. The user submits a question through the desktop.
+2. Electron sends the request to the FastAPI backend.
+3. The API invokes the PydanticAI analyst agent.
+4. The agent determines which available MCP tool is required.
+5. The agent requests the tool through the MCP client.
+6. The MCP server validates and processes the tool request.
+7. The analytics service checks the applicable access policy.
+8. Approved analytics execute through DuckDB.
+9. The backend returns structured results and governance evidence.
+10. The agent prepares its answer from the returned information.
+11. The API returns the answer and activity records.
+12. The desktop displays the answer and supporting evidence.
+
+The backend remains authoritative for access decisions.
+
+The agent cannot grant itself additional permissions.
+
+## 10. MCP integration
+
+The MCP server runs as a separate Docker Compose service.
+
+It uses the Streamable HTTP transport.
+
+The server exposes four tools:
+
+| Tool                      | Responsibility                             |
+| ------------------------- | ------------------------------------------ |
+| `list_data_products`      | Lists registered data products.            |
+| `get_data_contract`       | Retrieves a registered data contract.      |
+| `get_data_quality_report` | Retrieves dataset quality information.     |
+| `run_approved_analytics`  | Executes an approved analytical operation. |
+
+The API connects to the MCP service through:
+
+`http://mcp:8001/mcp`
+
+The host can reach the MCP service through:
+
+`http://127.0.0.1:8001/mcp`
+
+The API service waits for the MCP health check before starting its dependent operations.
+
+The MCP tools do not expose unrestricted database execution.
+
+## 11. Local AI model
+
+Ollama runs directly on the macOS host.
+
+The configured model is:
+
+`qwen3:4b-instruct`
+
+The native Ollama OpenAI-compatible endpoint is:
+
+`http://localhost:11434/v1`
+
+The API container reaches Ollama through:
+
+`http://host.docker.internal:11434/v1`
+
+The model availability check uses Ollama's local model-list endpoint:
+
+`http://127.0.0.1:11434/api/tags`
+
+The Settings section checks whether Ollama responds and the required model is installed.
+
+No external paid model API is required.
+
+## 12. Container boundary
+
+Docker Compose manages two services:
+
+**API service**
+
+- Builds from the root `Dockerfile`.
+- Runs the FastAPI application through Uvicorn.
+- Listens on container port 8000.
+- Exposes `127.0.0.1:8000` on the host.
+
+**MCP service**
+
+- Uses the same backend Docker image.
+- Runs `contractguard.mcp_server`.
+- Listens on container port 8001.
+- Exposes `127.0.0.1:8001` on the host.
+
+Both services share the named `contractguard-data` volume.
+
+The volume is mounted at `/app/data`.
+
+The API service uses Docker's `mcp` service hostname to reach the MCP server.
+
+The API uses `host.docker.internal` to reach Ollama.
+
+The Electron application runs outside Docker.
+
+## 13. Application interfaces and evidence
+
+The FastAPI application exposes the backend operations used by the desktop.
+
+These include:
+
+- Backend health.
+- Contract catalog.
+- Synthetic data ingestion.
+- Data quality reports.
+- Approved analytics.
+- AI agent questions.
+
+The desktop exposes the following functionality:
+
+- Backend and model availability.
+- Contract descriptions and field definitions.
+- Dataset quality reports.
+- Approved analytics.
+- AI agent conversations.
+- Agent activity and governance evidence.
+
+Agent activity records include tool names, arguments, outcomes, and returned results.
+
+Successful analytical operations also expose contract references and policy decisions.
+
+The interface does not present denied or failed tool calls as successful operations.
+
+## 14. Data and security boundaries
+
+ContractGuard uses synthetic business data only.
+
+The initial release contains Customers and Orders datasets.
+
+The system enforces these boundaries:
+
+- The model receives data through approved MCP tools.
+- Backend services validate tool inputs.
+- Backend policies govern permitted data access.
+- Customer email addresses are restricted.
+- Arbitrary SQL execution is not available.
+- Analytical operations return structured results.
+- Sensitive exception details are not exposed in agent activity.
+- Docker services bind to host loopback addresses.
+- Ollama runs locally on the host.
+
+These controls demonstrate local, backend-enforced data access governance.
+
+They do not constitute a complete production security implementation.
+
+## 15. Architectural decisions implemented
+
+The following decisions have been implemented:
+
+1. Local desktop application rather than a hosted service.
+2. Electron, React, and TypeScript for the desktop.
+3. Docker Compose for the backend services.
+4. Python and FastAPI for backend operations.
+5. ODCS 3.2.0 for data contracts.
+6. Separate YAML policy definitions for agent permissions.
+7. Parquet and DuckDB for analytical storage and execution.
+8. MCP for structured agent tools.
+9. Backend-enforced access restrictions.
+10. No arbitrary model-generated SQL.
+11. Synthetic Customers and Orders datasets.
+12. One local AI analyst agent.
+13. Read-only analytical operations.
+14. Project-local Python dependency management using `uv`.
+
+The main architectural questions have been resolved through implementation and testing.
+
+Remaining first-release work concerns documentation, final acceptance verification, and publishing the final changes. See `docs/REQUIREMENTS.md` and `docs/SESSION_LOG.md`.

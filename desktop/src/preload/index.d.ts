@@ -5,7 +5,21 @@ declare global {
     status: string
     service: string
   }
+  interface ModelHealthData {
+    model: string
+    available: boolean
+    message: string
+  }
 
+  type ModelHealthResult =
+    | {
+        ok: true
+        data: ModelHealthData
+      }
+    | {
+        ok: false
+        message: string
+      }
   type BackendHealthResult =
     | {
         ok: true
@@ -212,6 +226,7 @@ declare global {
       }
   interface ContractGuardAPI {
     getBackendHealth: () => Promise<BackendHealthResult>
+    getModelHealth: () => Promise<ModelHealthResult>
     getContracts: () => Promise<ContractsResult>
     getQualityReports: () => Promise<QualityReportsResult>
     getPaidOrderSummary: () => Promise<PaidOrderSummaryResult>

@@ -51,7 +51,62 @@ app.whenReady().then(() => {
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+  // Local Ollama model availability check
+  ipcMain.handle('ollama:get-model-health', async () => {
+    const modelName = 'qwen3:4b-instruct'
 
+    try {
+      const response = await fetch('http://127.0.0.1:11434/api/tags', {
+        signal: AbortSignal.timeout(3000)
+      })
+
+      if (!response.ok) {
+        return {
+          ok: false,
+          message: `Ollama returned HTTP ${response.status}.`
+        }
+      }
+
+      const body: unknown = await response.json()
+
+      if (
+        typeof body !== 'object' ||
+        body === null ||
+        !('models' in body) ||
+        !Array.isArray(body.models)
+      ) {
+        return {
+          ok: false,
+          message: 'Ollama returned invalid model information.'
+        }
+      }
+
+      const modelInstalled = body.models.some(
+        (model) =>
+          typeof model === 'object' &&
+          model !== null &&
+          'name' in model &&
+          typeof model.name === 'string' &&
+          model.name === modelName
+      )
+
+      return {
+        ok: true,
+        data: {
+          model: modelName,
+          available: modelInstalled,
+          message: modelInstalled
+            ? 'Ollama is responding and the required model is installed.'
+            : `The model is missing. Run: ollama pull ${modelName}`
+        }
+      }
+    } catch {
+      return {
+        ok: false,
+        message: 'Ollama is unavailable. Open Ollama and check its local service.'
+      }
+    }
+  })
   // Backend health check
   ipcMain.handle('backend:get-health', async () => {
     try {

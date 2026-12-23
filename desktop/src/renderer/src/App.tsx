@@ -1,14 +1,16 @@
 import type {} from '../../preload/index.d'
 import { useEffect, useState } from 'react'
 
-type Section = 'Dashboard' | 'Data contracts' | 'Data quality' | 'Analytics' | 'AI assistant'
+type Section =
+  'Dashboard' | 'Data contracts' | 'Data quality' | 'Analytics' | 'AI assistant' | 'Settings'
 
 const navigationItems: Section[] = [
   'Dashboard',
   'Data contracts',
   'Data quality',
   'Analytics',
-  'AI assistant'
+  'AI assistant',
+  'Settings'
 ]
 
 const pageDescriptions: Record<Section, string> = {
@@ -16,12 +18,14 @@ const pageDescriptions: Record<Section, string> = {
   'Data contracts': 'Inspect the registered data contracts and their versions.',
   'Data quality': 'Inspect validation results and data quality reports.',
   Analytics: 'View the analytical operations approved by ContractGuard.',
-  'AI assistant': 'Interact with the local ContractGuard AI agent.'
+  'AI assistant': 'Interact with the local ContractGuard AI agent.',
+  Settings: 'Check local service and AI model availability.'
 }
 
 function Dashboard(): React.JSX.Element {
   const [backendHealth, setBackendHealth] = useState<BackendHealthResult | null>(null)
-
+  const [modelHealth, setModelHealth] = useState<ModelHealthResult | null>(null)
+  const [isCheckingModel, setIsCheckingModel] = useState(true)
   const [isCheckingBackend, setIsCheckingBackend] = useState(true)
 
   useEffect(() => {
@@ -54,6 +58,36 @@ function Dashboard(): React.JSX.Element {
       isActive = false
     }
   }, [])
+  useEffect(() => {
+    let isActive = true
+
+    const checkModel = async (): Promise<void> => {
+      try {
+        const result = await window.api.getModelHealth()
+
+        if (isActive) {
+          setModelHealth(result)
+        }
+      } catch (error) {
+        if (isActive) {
+          setModelHealth({
+            ok: false,
+            message: error instanceof Error ? error.message : 'Unknown error'
+          })
+        }
+      } finally {
+        if (isActive) {
+          setIsCheckingModel(false)
+        }
+      }
+    }
+
+    void checkModel()
+
+    return () => {
+      isActive = false
+    }
+  }, [])
   return (
     <>
       <div className="stats-grid">
@@ -81,9 +115,23 @@ function Dashboard(): React.JSX.Element {
         </article>
 
         <article className="stat-card">
-          <span className="stat-label">Local AI agent</span>
-          <strong className="stat-value">Configured</strong>
-          <span className="stat-note">Desktop connection pending</span>
+          <span className="stat-label">Local AI model</span>
+          <strong className="stat-value">
+            {isCheckingModel
+              ? 'Checking...'
+              : modelHealth?.ok
+                ? modelHealth.data.available
+                  ? 'Available'
+                  : 'Not installed'
+                : 'Unavailable'}
+          </strong>
+          <span className="stat-note">
+            {isCheckingModel
+              ? 'Checking local Ollama model'
+              : modelHealth?.ok
+                ? modelHealth.data.message
+                : (modelHealth?.message ?? 'No response received from Ollama')}
+          </span>
         </article>
       </div>
 
@@ -877,6 +925,148 @@ function AIAssistantPanel(): React.JSX.Element {
     </section>
   )
 }
+function SettingsPanel(): React.JSX.Element {
+  const [backendHealth, setBackendHealth] = useState<BackendHealthResult | null>(null)
+  const [modelHealth, setModelHealth] = useState<ModelHealthResult | null>(null)
+  const [isChecking, setIsChecking] = useState(true)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    let isActive = true
+
+    const checkAvailability = async (): Promise<void> => {
+      setIsChecking(true)
+
+      const [backendResult, modelResult] = await Promise.all([
+        window.api.getBackendHealth().catch((error: unknown): BackendHealthResult => ({
+          ok: false,
+          message: error instanceof Error ? error.message : 'Unknown error'
+        })),
+        window.api.getModelHealth().catch((error: unknown): ModelHealthResult => ({
+          ok: false,
+          message: error instanceof Error ? error.message : 'Unknown error'
+        }))
+      ])
+
+      if (!isActive) return
+
+      setBackendHealth(backendResult)
+      setModelHealth(modelResult)
+      setIsChecking(false)
+    }
+
+    void checkAvailability()
+
+    return () => {
+      isActive = false
+    }
+  }, [refreshKey])
+
+  const backendStatus = isChecking ? 'Checking' : backendHealth?.ok ? 'Available' : 'Unavailable'
+
+  const modelStatus = isChecking
+    ? 'Checking'
+    : modelHealth?.ok
+      ? modelHealth.data.available
+        ? 'Available'
+        : 'Not installed'
+      : 'Unavailable'
+
+  return (
+    <>
+      <div className="dashboard-grid">
+        <section className="content-card">
+          <div className="card-heading">
+            <div>
+              <h2>Backend API</h2>
+              <p>Connection to the local ContractGuard backend.</p>
+            </div>
+
+            <span
+              className={`settings-status ${
+                isChecking ? 'checking' : backendHealth?.ok ? 'available' : 'unavailable'
+              }`}
+            >
+              {backendStatus}
+            </span>
+          </div>
+
+          <div className="component-row">
+            <span>Service</span>
+            <span>ContractGuard API</span>
+          </div>
+
+          <div className="component-row">
+            <span>Address</span>
+            <span>127.0.0.1:8000</span>
+          </div>
+
+          <p className="settings-message" aria-live="polite">
+            {isChecking
+              ? 'Checking backend availability...'
+              : backendHealth?.ok
+                ? `${backendHealth.data.service} is responding.`
+                : (backendHealth?.message ?? 'No backend response received.')}
+          </p>
+        </section>
+
+        <section className="content-card">
+          <div className="card-heading">
+            <div>
+              <h2>Local AI model</h2>
+              <p>Connection to the locally installed Ollama model.</p>
+            </div>
+
+            <span
+              className={`settings-status ${
+                isChecking
+                  ? 'checking'
+                  : modelHealth?.ok && modelHealth.data.available
+                    ? 'available'
+                    : 'unavailable'
+              }`}
+            >
+              {modelStatus}
+            </span>
+          </div>
+
+          <div className="component-row">
+            <span>Model</span>
+            <span>qwen3:4b-instruct</span>
+          </div>
+
+          <div className="component-row">
+            <span>Runtime</span>
+            <span>Ollama</span>
+          </div>
+
+          <div className="component-row">
+            <span>Address</span>
+            <span>127.0.0.1:11434</span>
+          </div>
+
+          <p className="settings-message" aria-live="polite">
+            {isChecking
+              ? 'Checking model availability...'
+              : modelHealth?.ok
+                ? modelHealth.data.message
+                : (modelHealth?.message ?? 'No model response received.')}
+          </p>
+        </section>
+      </div>
+
+      <div className="settings-actions">
+        <button
+          type="button"
+          onClick={() => setRefreshKey((current) => current + 1)}
+          disabled={isChecking}
+        >
+          {isChecking ? 'Checking...' : 'Check availability again'}
+        </button>
+      </div>
+    </>
+  )
+}
 function SectionPlaceholder({ section }: { section: Section }): React.JSX.Element {
   if (section === 'Dashboard') {
     return <Dashboard />
@@ -897,7 +1087,9 @@ function SectionPlaceholder({ section }: { section: Section }): React.JSX.Elemen
   if (section === 'AI assistant') {
     return <AIAssistantPanel />
   }
-
+  if (section === 'Settings') {
+    return <SettingsPanel />
+  }
   const unreachableSection: never = section
   return unreachableSection
 }

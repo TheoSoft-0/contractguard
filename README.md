@@ -1,147 +1,230 @@
 # ContractGuard
 
-ContractGuard is a local, desktop-based application for exploring how data
-contracts can govern access to data by AI agents.
+ContractGuard is a local-first desktop application demonstrating how data contracts and backend-enforced policies govern AI agent access to business data.
 
-The application is intended to demonstrate data engineering, data contracts,
-AI agent integration, access control, software architecture, automated testing,
-and desktop application development.
+It allows users to inspect data contracts, review data quality, run approved analytics, and interact with a local AI agent.
 
-**Project status: Initial setup and specification.**
+**Project status:** First-release functionality implemented. Final documentation and acceptance verification are in progress.
 
-The project is under development. The planned features below are not yet
-implemented.
+## Project objectives
 
-## Project objective
+ContractGuard demonstrates:
 
-Build a desktop application in which a user can ask an AI agent questions about
-a synthetic business dataset.
+- Data contracts using the Open Data Contract Standard (ODCS).
+- Contract-driven data validation and ingestion.
+- Synthetic business data stored in Parquet.
+- Governed analytical queries using DuckDB.
+- Backend-enforced access policies.
+- Structured AI agent tools through Model Context Protocol (MCP).
+- A local AI agent using PydanticAI and Ollama.
+- An Electron desktop application with React and TypeScript.
+- Inspectable agent activity and policy decisions.
+- Automated backend and integration tests.
 
-The agent must access data through explicitly defined and validated interfaces.
-The backend must enforce data-access restrictions independently of the AI model.
+The application uses synthetic customer and order data. It does not require real customer records or paid model APIs.
 
-The application should make its behaviour inspectable. Users should be able to
-see which data products exist, which contracts apply, what data-quality checks
-reported, and which tools the agent used.
+## Application features
 
-## Intended user experience
+The desktop application contains six sections.
 
-ContractGuard will run locally on macOS as a desktop application.
+| Section        | Functionality                                                                           |
+| -------------- | --------------------------------------------------------------------------------------- |
+| Dashboard      | Displays backend and AI model availability, registered contracts, and component status. |
+| Data contracts | Displays registered contracts, descriptions, versions, fields, and validation results.  |
+| Data quality   | Displays examined, accepted, and rejected records and quality reports.                  |
+| Analytics      | Displays approved business analytics and their results.                                 |
+| AI assistant   | Allows users to ask questions through the local ContractGuard AI Analyst.               |
+| Settings       | Checks backend availability and local AI model availability.                            |
 
-The graphical interface will use Electron, React, and TypeScript. It will open
-in its own application window rather than requiring the user to open a browser.
+The AI assistant displays its tool calls, arguments, returned results, contract references, and policy decisions.
 
-The Python backend and its supporting application services will run in Docker
-containers managed by Docker Compose.
+## Architecture
 
-The AI model will run locally through Ollama. No paid model API is required.
+ContractGuard separates the desktop interface, backend API, MCP server, and local AI model.
 
-## Planned technology
+| Component           | Technology              | Responsibility                                |
+| ------------------- | ----------------------- | --------------------------------------------- |
+| Desktop runtime     | Electron                | Runs the desktop application.                 |
+| User interface      | React and TypeScript    | Displays application functionality.           |
+| Desktop integration | Electron IPC            | Connects the interface to the main process.   |
+| Backend API         | Python and FastAPI      | Exposes application operations.               |
+| Containers          | Docker Compose          | Runs the API and MCP services.                |
+| Data contracts      | ODCS 3.2.0              | Defines dataset structures and requirements.  |
+| Contract format     | YAML                    | Stores contract definitions.                  |
+| Analytical storage  | Parquet                 | Stores accepted records.                      |
+| Query engine        | DuckDB                  | Executes approved analytical operations.      |
+| Access policies     | YAML                    | Defines permitted data access.                |
+| Agent interface     | MCP                     | Exposes structured backend tools.             |
+| Agent framework     | PydanticAI              | Implements the AI analyst.                    |
+| Local model runtime | Ollama                  | Runs the language model locally.              |
+| Automated testing   | pytest                  | Verifies backend and agent behaviour.         |
+| Python tooling      | uv and Ruff             | Manages dependencies and code quality.        |
+| Desktop tooling     | npm, ESLint, TypeScript | Manages and verifies the desktop application. |
 
-| Area | Planned technology | Purpose |
-|---|---|---|
-| Desktop runtime | Electron | Opens the application in a desktop window |
-| User interface | React | Builds the graphical interface |
-| Frontend language | TypeScript | Adds static type checking |
-| Frontend styling | CSS | Controls layout and appearance |
-| Backend language | Python | Implements application services and agent logic |
-| Backend API | FastAPI | Connects the desktop interface to the backend |
-| Containers | Docker and Docker Compose | Runs backend services locally |
-| Data contracts | Open Data Contract Standard (ODCS) | Describes dataset agreements |
-| Contract format | YAML | Stores human-readable contract definitions |
-| Analytical storage | Parquet | Stores columnar dataset files |
-| Query engine | DuckDB | Queries analytical data |
-| Agent framework | PydanticAI | Implements the AI agent |
-| Agent tool interface | Model Context Protocol (MCP) | Defines structured tools for agent access |
-| Local model runtime | Ollama | Runs the language model locally |
-| Testing | pytest and frontend test tooling | Verifies application behaviour |
-| Python tooling | uv and Ruff | Manages Python dependencies and code quality |
-| Source control | Git | Tracks project changes |
+### Docker services
 
-These are planned choices. Exact dependency versions and integration details
-will be checked before implementation.
+Docker Compose starts two services:
 
-## Planned application areas
+- `api`: FastAPI application on `127.0.0.1:8000`.
+- `mcp`: MCP server on `127.0.0.1:8001`.
 
-1. **Dashboard:** Shows application status, registered datasets, and recent activity.
-2. **Data explorer:** Displays available datasets and their fields.
-3. **Contract viewer:** Displays data contracts and validation results.
-4. **AI assistant:** Lets users ask questions about permitted business data.
-5. **Agent activity:** Displays tool calls, policy decisions, and rejected requests.
-6. **Settings:** Displays and manages local application configuration.
+Both services share a persistent Docker volume named `contractguard-data`.
 
-## Planned data workflow
+Ollama runs separately on the host machine. The Docker API connects to it through `host.docker.internal`.
 
-1. Generate synthetic business data.
-2. Describe each dataset using an ODCS data contract.
-3. Validate contract documents against the official ODCS schema.
-4. Validate incoming data against the applicable contract requirements.
-5. Reject invalid records and report validation failures.
-6. Store accepted data in Parquet files.
-7. Query data through DuckDB using approved query operations.
-8. Enforce agent-specific data-access policies in the backend.
-9. Expose approved operations through MCP tools.
-10. Let the AI agent use those tools to answer user questions.
-11. Return answers with supporting evidence and relevant metadata.
+The desktop application also runs on the host machine.
 
-## Important design principle
+## Data products
 
-The language model must not receive unrestricted database access.
+The first release contains exactly two synthetic datasets.
 
-The agent should request data using structured operations. The backend must
-validate the request, enforce permissions, and execute only approved operations.
+**Customers**
 
-The model must not be trusted to enforce its own permissions.
+- `customer_id`
+- `country`
+- `email`
 
-## Scope boundaries
+The email field is classified as restricted information. The analyst policy prohibits access to customer email addresses.
 
-ContractGuard is a local portfolio application.
+**Orders**
 
-The initial project does not require:
+- `order_id`
+- `customer_id`
+- `order_timestamp`
+- `amount_dkk`
+- `status`
 
-- Cloud hosting or paid infrastructure.
-- Public access for other users.
-- User registration or subscription management.
-- Billing.
-- Real customer data.
-- Unrestricted SQL generated by the language model.
-- A production-scale deployment.
-- Multiple cooperating AI agents.
+The Orders contract defines a relationship between `orders.customer_id` and `customers.customer_id`.
 
-The project should be easy to clone, configure, run, test, and inspect.
+Both contracts use ODCS version 3.2.0 and are validated against the official local JSON Schema.
 
-## Repository structure
+## Approved analytics
 
-```text
-contractguard/
-├── backend/
-│   └── src/contractguard/
-├── desktop/
-├── contracts/
-├── policies/
-├── data/
-│   ├── sample/
-│   ├── generated/
-│   └── runtime/
-├── docs/
-├── scripts/
-├── tests/
-├── .gitignore
-├── README.md
-└── START_NEW_CHAT_PROMPT.md
+The backend exposes five approved analytical operations:
+
+- `orders_by_status`
+- `paid_order_summary`
+- `revenue_by_period`
+- `revenue_by_country`
+- `revenue_by_country_and_period`
+
+The analyst policy restricts which datasets, fields, metrics, and dimensions can be accessed.
+
+The backend validates requests before executing analytical queries.
+
+Arbitrary SQL is not available to the AI agent.
+
+The `paid_order_summary` operation returns:
+
+- Total paid revenue.
+- Number of paid orders.
+- Average paid order value.
+
+Only orders with `status='paid'` contribute to these figures.
+
+## MCP tools
+
+The MCP server exposes four structured tools:
+
+1. `list_data_products`
+2. `get_data_contract`
+3. `get_data_quality_report`
+4. `run_approved_analytics`
+
+These tools provide controlled access to dataset information, contracts, quality reports, and approved analytics.
+
+The AI agent accesses data through these tools. It does not directly query DuckDB or Parquet files.
+
+## Prerequisites
+
+The development setup has been tested on macOS with Apple Silicon.
+
+Install the following software:
+
+- Git.
+- Python 3.13.
+- uv.
+- Node.js and npm.
+- Docker Desktop with Docker Compose.
+- Ollama for macOS.
+
+The development environment has used Python 3.13, uv 0.13.5, Node.js 24, and npm 11.
+
+## Installation
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/TheoSoft-0/contractguard.git
+cd contractguard
 ```
 
-The structure will evolve as implementation requirements become clearer.
+### 2. Install Python dependencies
 
-## Development approach
+```bash
+uv sync --locked --all-groups
+```
 
-The project will be developed in small, verifiable stages.
+This creates the project-local `.venv` environment and installs locked dependencies.
 
-Each feature should have an explicit requirement and a corresponding test where
-practical.
+### 3. Validate the data contracts
 
-The implementation should favour clear separation of responsibilities,
-readable code, meaningful errors, and documented design decisions.
+```bash
+uv run python scripts/validate_contracts.py
+```
 
-See [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) for the detailed project
-context and [docs/SESSION_LOG.md](docs/SESSION_LOG.md) for current progress.
+Expected output includes:
+
+```text
+Checking: contracts/orders.odcs.yaml
+PASSED
+
+Checking: contracts/customers.odcs.yaml
+PASSED
+
+ALL CONTRACTS PASSED
+```
+
+### 4. Install desktop dependencies
+
+```bash
+cd desktop
+npm ci
+cd ..
+```
+
+`npm ci` installs the exact dependency versions recorded in `desktop/package-lock.json`.
+
+### 5. Install the local AI model
+
+Start Ollama:
+
+```bash
+open -a Ollama
+```
+
+Download the required model:
+
+```bash
+ollama pull qwen3:4b-instruct
+```
+
+Verify the installed model:
+
+```bash
+curl -fsS http://localhost:11434/api/tags
+```
+
+The returned model list should contain `qwen3:4b-instruct`.
+
+## Starting ContractGuard
+
+Keep Docker, Ollama, and the desktop application running as separate processes.
+
+### 1. Start Docker Desktop
+
+```bash
+open -a Docker
+```
+
+Wait until Docker is ready
